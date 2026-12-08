@@ -37,16 +37,8 @@ ALL_151 = [
 ]
 
 TRAINERS = {
-    "Ash": {
-        "label": "Ash",
-        "badge": "🧢",
-        "color": "#2563eb",
-    },
-    "Gary": {
-        "label": "Gary",
-        "badge": "😎",
-        "color": "#dc2626",
-    },
+    "Ash": {"label": "Ash", "badge": "🧢", "color": "#2563eb"},
+    "Gary": {"label": "Gary", "badge": "😎", "color": "#dc2626"},
 }
 
 SUPER_EFFECTIVE = {
@@ -112,16 +104,14 @@ def make_fighter(record: dict) -> dict:
 
 def deal_random_6v6(catalog: list[dict]) -> tuple[list[dict], list[dict]]:
     picked = random.sample(catalog, 12)
-    ash_team = [make_fighter(rec) for rec in picked[:6]]
-    gary_team = [make_fighter(rec) for rec in picked[6:]]
-    return ash_team, gary_team
+    return [make_fighter(rec) for rec in picked[:6]], [make_fighter(rec) for rec in picked[6:]]
 
 
 def create_initial_state(catalog: list[dict]) -> dict:
     ash_team, gary_team = deal_random_6v6(catalog)
     return {
-        "phase": "prep",  # "prep" or "battle"
-        "turn": "Ash",    # "Ash" or "Gary"
+        "phase": "prep",
+        "turn": "Ash",
         "ash_team": ash_team,
         "gary_team": gary_team,
         "ash_idx": 0,
@@ -131,17 +121,13 @@ def create_initial_state(catalog: list[dict]) -> dict:
 
 
 def ensure_valid_state(state: object, catalog: list[dict]) -> dict:
-    """Rebuilds state if missing or from an older trainer/team schema."""
     required_keys = {"phase", "turn", "ash_team", "gary_team", "ash_idx", "gary_idx", "banner"}
     if not isinstance(state, dict) or not required_keys.issubset(state.keys()):
         return create_initial_state(catalog)
-
     if len(state["ash_team"]) != 6 or len(state["gary_team"]) != 6:
         return create_initial_state(catalog)
-
     if state["turn"] not in TRAINERS:
         state["turn"] = "Ash"
-
     state["ash_idx"] = max(0, min(5, int(state.get("ash_idx", 0))))
     state["gary_idx"] = max(0, min(5, int(state.get("gary_idx", 0))))
     return state
@@ -187,12 +173,6 @@ def apply_eat(fighter: dict) -> str:
 
 
 def apply_silly_face(active_player: str, state: dict) -> str:
-    """
-    Triggered by the yellow silly-face button during battle.
-    If the active player is behind on total team HP (helping a younger player win
-    when ahead/winning against them), the silly face deals extra distraction damage
-    to the opponent and boosts the active Pokémon.
-    """
     face = random.choice(SILLY_FACES)
     ash_hp = team_total_hp(state["ash_team"])
     gary_hp = team_total_hp(state["gary_team"])
@@ -216,4 +196,4 @@ def apply_silly_face(active_player: str, state: dict) -> str:
         me["hp"] = min(me["max_hp"], me["hp"] + 15)
         return f"{face} {active_player} made a silly face! {me['name']} laughed and got +15 HP!"
 
-
+    
