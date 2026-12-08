@@ -39,14 +39,12 @@ ALL_151 = [
 TRAINERS = {
     "Evan": {
         "label": "Evan",
-        "hair": "Brownish-blonde hair",
-        "badge": "👦🏼",
+        "badge": "👦",
         "color": "#2563eb",
     },
     "Lola": {
         "label": "Lola",
-        "hair": "Blonde hair",
-        "badge": "👧🏻",
+        "badge": "👧",
         "color": "#dc2626",
     },
 }
@@ -160,17 +158,15 @@ def apply_silly_face(active_player: str, state: dict) -> str:
     if the other player (such as an adult) is currently ahead.
     """
     face = random.choice(SILLY_FACES)
-    p1_hp = team_total_hp(state["evan_team"])
-    p2_hp = team_total_hp(state["lola_team"])
+    evan_hp = team_total_hp(state["evan_team"])
+    lola_hp = team_total_hp(state["lola_team"])
 
-    # If one side is ahead and the other side is behind, make the silly face tilt momentum
-    # toward the trailing player (the kid playing) so they have a fun comeback!
-    if active_player == "Evan" and p2_hp > p1_hp:
+    if active_player == "Evan" and lola_hp > evan_hp:
         opp = state["lola_team"][state["lola_idx"]]
         bonus_chip = 22
         opp["hp"] = max(0, opp["hp"] - bonus_chip)
         return f"{face} Evan made a silly face! {opp['name']} giggled and took {bonus_chip} silly-distraction damage!"
-    elif active_player == "Lola" and p1_hp > p2_hp:
+    elif active_player == "Lola" and evan_hp > lola_hp:
         opp = state["evan_team"][state["evan_idx"]]
         bonus_chip = 22
         opp["hp"] = max(0, opp["hp"] - bonus_chip)
