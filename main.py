@@ -1,4 +1,3 @@
-import random
 import streamlit as st
 from game_engine import (
     ALL_151,
@@ -27,11 +26,6 @@ def get_trainer_meta(player_key: str) -> dict:
         player_key,
         {"label": player_key, "badge": "⚡", "color": "#2563eb"},
     )
-
-
-def init_state(catalog: list[dict]) -> dict:
-    st.session_state.game = ensure_valid_state(st.session_state.get("game"), catalog)
-    return st.session_state.game
 
 
 def check_winner(game: dict) -> str | None:
@@ -68,7 +62,6 @@ def hp_bar_markup(fighter: dict) -> str:
 
 
 def render_active_matchup(ash_fighter: dict, gary_fighter: dict, turn_key: str):
-    """Shows the 2 battling Pokémon side by side so damage and HP changes are visible on mobile."""
     ash_meta = get_trainer_meta("Ash")
     gary_meta = get_trainer_meta("Gary")
     ash_border = f"3px solid {ash_meta['color']}" if turn_key == "Ash" else "2px solid #93c5fd"
@@ -77,7 +70,7 @@ def render_active_matchup(ash_fighter: dict, gary_fighter: dict, turn_key: str):
         f"""
         <div style="display:flex;flex-direction:row;gap:8px;align-items:stretch;width:100%;margin-bottom:8px;">
             <div style="flex:1;min-width:0;border:{ash_border};border-radius:12px;padding:8px;background:#ffffff;color:#0f172a;text-align:center;">
-                <div style="font-size:11px;font-weight:700;color:{ash_meta['color']};">{ash_meta['badge']} {ash_meta['label'].upper()}</div>
+                <div style="font-size:11px;font-weight:700;color:{ash_meta['color']};">{ash_meta['badge']} ASH</div>
                 <img src="{ash_fighter['sprite']}" style="width:74px;height:74px;object-fit:contain;display:block;margin:2px auto;">
                 <div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{ash_fighter['name']}</div>
                 <div style="font-size:10px;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
@@ -87,7 +80,7 @@ def render_active_matchup(ash_fighter: dict, gary_fighter: dict, turn_key: str):
                 <div style="font-size:11px;margin-top:2px;">🍓 {ash_fighter['berries']}</div>
             </div>
             <div style="flex:1;min-width:0;border:{gary_border};border-radius:12px;padding:8px;background:#ffffff;color:#0f172a;text-align:center;">
-                <div style="font-size:11px;font-weight:700;color:{gary_meta['color']};">{gary_meta['badge']} {gary_meta['label'].upper()}</div>
+                <div style="font-size:11px;font-weight:700;color:{gary_meta['color']};">{gary_meta['badge']} GARY</div>
                 <img src="{gary_fighter['sprite']}" style="width:74px;height:74px;object-fit:contain;display:block;margin:2px auto;">
                 <div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{gary_fighter['name']}</div>
                 <div style="font-size:10px;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
@@ -103,7 +96,6 @@ def render_active_matchup(ash_fighter: dict, gary_fighter: dict, turn_key: str):
 
 
 def render_team_row(player_key: str, team: list[dict], active_idx: int, is_turn: bool):
-    """Renders all 6 Pokémon in a single horizontal row using st.columns(6) with name under image."""
     info = get_trainer_meta(player_key)
     turn_label = " • ACTIVE TURN" if is_turn else ""
     st.markdown(f"**{info['badge']} {info['label']}'s Team (6){turn_label}**")
@@ -119,7 +111,8 @@ def render_team_row(player_key: str, team: list[dict], active_idx: int, is_turn:
 
 def main():
     catalog = load_all_gen1()
-    game = init_state(catalog)
+    st.session_state.game = ensure_valid_state(st.session_state.get("game"), catalog)
+    game = st.session_state.game
 
     st.markdown(
         """
