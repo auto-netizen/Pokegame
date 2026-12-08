@@ -110,6 +110,43 @@ def make_fighter(record: dict) -> dict:
     }
 
 
+def deal_random_6v6(catalog: list[dict]) -> tuple[list[dict], list[dict]]:
+    picked = random.sample(catalog, 12)
+    ash_team = [make_fighter(rec) for rec in picked[:6]]
+    gary_team = [make_fighter(rec) for rec in picked[6:]]
+    return ash_team, gary_team
+
+
+def create_initial_state(catalog: list[dict]) -> dict:
+    ash_team, gary_team = deal_random_6v6(catalog)
+    return {
+        "phase": "prep",  # "prep" or "battle"
+        "turn": "Ash",    # "Ash" or "Gary"
+        "ash_team": ash_team,
+        "gary_team": gary_team,
+        "ash_idx": 0,
+        "gary_idx": 0,
+        "banner": "Random teams of 6 dealt for Ash and Gary! Swap any Pokémon or start the battle.",
+    }
+
+
+def ensure_valid_state(state: object, catalog: list[dict]) -> dict:
+    """Rebuilds state if missing or from an older trainer/team schema."""
+    required_keys = {"phase", "turn", "ash_team", "gary_team", "ash_idx", "gary_idx", "banner"}
+    if not isinstance(state, dict) or not required_keys.issubset(state.keys()):
+        return create_initial_state(catalog)
+
+    if len(state["ash_team"]) != 6 or len(state["gary_team"]) != 6:
+        return create_initial_state(catalog)
+
+    if state["turn"] not in TRAINERS:
+        state["turn"] = "Ash"
+
+    state["ash_idx"] = max(0, min(5, int(state.get("ash_idx", 0))))
+    state["gary_idx"] = max(0, min(5, int(state.get("gary_idx", 0))))
+    return state
+
+
 def team_total_hp(team: list[dict]) -> int:
     return sum(m["hp"] for m in team)
 
@@ -178,3 +215,5 @@ def apply_silly_face(active_player: str, state: dict) -> str:
         me = state["ash_team"][state["ash_idx"]] if active_player == "Ash" else state["gary_team"][state["gary_idx"]]
         me["hp"] = min(me["max_hp"], me["hp"] + 15)
         return f"{face} {active_player} made a silly face! {me['name']} laughed and got +15 HP!"
+
+
