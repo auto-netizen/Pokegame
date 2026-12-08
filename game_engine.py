@@ -59,7 +59,7 @@ SUPER_EFFECTIVE = {
 SILLY_FACES = ["🤪", "😜", "🙃", "😝", "🤡"]
 
 
-def fetch_pokemon_record(poke_id: int, display_name: str) -> dict:
+def fetch_pokemon(poke_id: int, display_name: str) -> dict:
     url = f"https://pokeapi.co/api/v2/pokemon/{poke_id}"
     data = requests.get(url, timeout=10).json()
     types = [t["type"]["name"] for t in data["types"]]
@@ -67,23 +67,18 @@ def fetch_pokemon_record(poke_id: int, display_name: str) -> dict:
         data["sprites"]["other"]["official-artwork"]["front_default"]
         or data["sprites"]["front_default"]
     )
-
-    known_moves = []
+    moves = []
     for item in data["moves"]:
         mv = item["move"]["name"].replace("-", " ").title()
-        if mv not in known_moves:
-            known_moves.append(mv)
-
-    if len(known_moves) == 0:
-        moves = ["Tackle", "Tackle"]
-    elif len(known_moves) == 1:
-        moves = [known_moves[0], "Tackle"]
-    else:
-        moves = [known_moves[0], known_moves[1]]
+        if mv not in moves:
+            moves.append(mv)
+        if len(moves) == 2:
+            break
+    while len(moves) < 2:
+        moves.append("Tackle")
 
     base_hp = next((s["base_stat"] for s in data["stats"] if s["stat"]["name"] == "hp"), 60)
     max_hp = max(85, min(160, base_hp + 45))
-
     return {
         "id": poke_id,
         "name": display_name.replace("-", " ").title(),
@@ -91,109 +86,78 @@ def fetch_pokemon_record(poke_id: int, display_name: str) -> dict:
         "sprite": sprite,
         "moves": moves,
         "max_hp": max_hp,
-    }
-
-
-def make_fighter(record: dict) -> dict:
-    return {
-        **record,
-        "hp": record["max_hp"],
+        "hp": max_hp,
         "berries": 3,
     }
 
 
-def deal_random_6v6(catalog: list[dict]) -> tuple[list[dict], list[dict]]:
+def deal_teams(catalog: list[dict]) -> tuple[list[dict], list[dict]]:
     picked = random.sample(catalog, 12)
-    return [make_fighter(rec) for rec in picked[:6]], [make_fighter(rec) for rec in picked[6:]]
+    ash = [{**rec, "hp": rec["max_hp"], "berries": 3} for rec in picked[:6]]
+    gary = [{**rec, "hp": rec["max_hp"], "berries": 3} for rec in picked[6:]]
+    return ash, gary
 
 
-def create_initial_state(catalog: list[dict]) -> dict:
-    ash_team, gary_team = deal_random_6v6(catalog)
+def build_state(catalog: list[dict]) -> dict:
+    ash, gary = deal_teams(catalog)
     return {
         "phase": "prep",
         "turn": "Ash",
-        "ash_team": ash_team,
-        "gary_team": gary_team,
-        "ash_idx": 0,
-        "gary_idx": 0,
-        "banner": "Random teams of 6 dealt for Ash and Gary! Swap any Pokémon or start the battle.",
+        "ash": ash,
+        "gary": gary,
+        "ash_i": 0,
+        "gary_i": 0,
+        "msg": "6 random Pokémon dealt for Ash and Gary! Swap, pick new teams, or start battle.",
     }
 
 
-def ensure_valid_state(state: object, catalog: list[dict]) -> dict:
-    required_keys = {"phase", "turn", "ash_team", "gary_team", "ash_idx", "gary_idx", "banner"}
-    if not isinstance(state, dict) or not required_keys.issubset(state.keys()):
-        return create_initial_state(catalog)
-    if len(state["ash_team"]) != 6 or len(state["gary_team"]) != 6:
-        return create_initial_state(catalog)
-    if state["turn"] not in TRAINERS:
-        state["turn"] = "Ash"
-    state["ash_idx"] = max(0, min(5, int(state.get("ash_idx", 0))))
-    state["gary_idx"] = max(0, min(5, int(state.get("gary_idx", 0))))
-    return state
-
-
-def team_total_hp(team: list[dict]) -> int:
-    return sum(m["hp"] for m in team)
-
-
-def next_alive_idx(team: list[dict], current_idx: int) -> int | None:
-    for offset in range(1, len(team) + 1):
-        idx = (current_idx + offset) % len(team)
+def next_alive(team: list[dict], cur_i: int) -> int | None:
+    for step in range(1, len(team) + 1):
+        idx = (cur_i + step) % len(team)
         if team[idx]["hp"] > 0:
             return idx
     return None
 
 
-def apply_attack(attacker: dict, defender: dict, move_idx: int) -> str:
-    move_name = attacker["moves"][move_idx]
-    base_dmg = random.randint(24, 38) if move_idx == 1 else random.randint(18, 28)
-
-    atk_type = attacker["types"][0]
-    mult = 1.0
-    eff_msg = ""
-    for def_type in defender["types"]:
-        if (atk_type, def_type) in SUPER_EFFECTIVE:
-            mult = 1.5
-            eff_msg = " Super effective!"
+def do_attack(atk: dict, dfn: dict, move_i: int) -> str:
+    move = atk["moves"][move_i]
+    dmg = random.randint(24, 38) if move_i == 1 else random.randint(18, 28)
+    eff = ""
+    for dt in dfn["types"]:
+        if (atk["types"][0], dt) in SUPER_EFFECTIVE:
+            dmg = int(dmg * 1.5)
+            eff = " Super effective!"
             break
-
-    dmg = int(base_dmg * mult)
-    defender["hp"] = max(0, defender["hp"] - dmg)
-    return f"{attacker['name']} used {move_name} for {dmg} damage!{eff_msg}"
+    dfn["hp"] = max(0, dfn["hp"] - dmg)
+    return f"{atk['name']} used {move} for {dmg} damage!{eff}"
 
 
-def apply_eat(fighter: dict) -> str:
+def do_eat(fighter: dict) -> str:
     if fighter["berries"] <= 0:
-        return f"{fighter['name']} has no snacks left!"
+        return f"{fighter['name']} is out of berries!"
     fighter["berries"] -= 1
-    heal = 40
-    fighter["hp"] = min(fighter["max_hp"], fighter["hp"] + heal)
-    return f"{fighter['name']} ate a tasty berry and gained +{heal} HP!"
+    fighter["hp"] = min(fighter["max_hp"], fighter["hp"] + 40)
+    return f"{fighter['name']} ate a berry (+40 HP)!"
 
 
-def apply_silly_face(active_player: str, state: dict) -> str:
+def do_silly_face(player: str, game: dict) -> str:
     face = random.choice(SILLY_FACES)
-    ash_hp = team_total_hp(state["ash_team"])
-    gary_hp = team_total_hp(state["gary_team"])
+    ash_hp = sum(m["hp"] for m in game["ash"])
+    gary_hp = sum(m["hp"] for m in game["gary"])
 
-    if active_player == "Ash" and gary_hp > ash_hp:
-        opp = state["gary_team"][state["gary_idx"]]
-        me = state["ash_team"][state["ash_idx"]]
-        bonus_chip = 25
-        opp["hp"] = max(0, opp["hp"] - bonus_chip)
+    if player == "Ash" and gary_hp > ash_hp:
+        opp = game["gary"][game["gary_i"]]
+        me = game["ash"][game["ash_i"]]
+        opp["hp"] = max(0, opp["hp"] - 25)
         me["hp"] = min(me["max_hp"], me["hp"] + 15)
-        return f"{face} Ash made a silly face! {opp['name']} giggled (-{bonus_chip} HP) and {me['name']} got +15 HP!"
-    elif active_player == "Gary" and ash_hp > gary_hp:
-        opp = state["ash_team"][state["ash_idx"]]
-        me = state["gary_team"][state["gary_idx"]]
-        bonus_chip = 25
-        opp["hp"] = max(0, opp["hp"] - bonus_chip)
+        return f"{face} Ash made a silly face! {opp['name']} giggled (-25 HP) and {me['name']} got +15 HP!"
+    if player == "Gary" and ash_hp > gary_hp:
+        opp = game["ash"][game["ash_i"]]
+        me = game["gary"][game["gary_i"]]
+        opp["hp"] = max(0, opp["hp"] - 25)
         me["hp"] = min(me["max_hp"], me["hp"] + 15)
-        return f"{face} Gary made a silly face! {opp['name']} giggled (-{bonus_chip} HP) and {me['name']} got +15 HP!"
-    else:
-        me = state["ash_team"][state["ash_idx"]] if active_player == "Ash" else state["gary_team"][state["gary_idx"]]
-        me["hp"] = min(me["max_hp"], me["hp"] + 15)
-        return f"{face} {active_player} made a silly face! {me['name']} laughed and got +15 HP!"
+        return f"{face} Gary made a silly face! {opp['name']} giggled (-25 HP) and {me['name']} got +15 HP!"
 
-    
+    me = game["ash"][game["ash_i"]] if player == "Ash" else game["gary"][game["gary_i"]]
+    me["hp"] = min(me["max_hp"], me["hp"] + 15)
+    return f"{face} {player} made a silly face! {me['name']} got +15 HP!"
