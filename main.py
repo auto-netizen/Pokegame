@@ -11,7 +11,7 @@ from game_engine import (
     next_alive_idx,
 )
 
-st.set_page_config(page_title="Evan vs Lola Pokémon Battle", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="Ash vs Gary Pokémon Battle", page_icon="⚡", layout="wide")
 
 
 @st.cache_data(show_spinner="Loading the 151 original Pokémon...")
@@ -21,43 +21,42 @@ def load_all_gen1() -> list[dict]:
 
 def deal_random_6v6(catalog: list[dict]):
     picked = random.sample(catalog, 12)
-    evan_team = [make_fighter(rec) for rec in picked[:6]]
-    lola_team = [make_fighter(rec) for rec in picked[6:]]
-    return evan_team, lola_team
+    ash_team = [make_fighter(rec) for rec in picked[:6]]
+    gary_team = [make_fighter(rec) for rec in picked[6:]]
+    return ash_team, gary_team
 
 
 def init_state(catalog: list[dict]):
     if "game" not in st.session_state:
-        evan_team, lola_team = deal_random_6v6(catalog)
+        ash_team, gary_team = deal_random_6v6(catalog)
         st.session_state.game = {
             "phase": "prep",  # "prep" or "battle"
-            "turn": "Evan",   # "Evan" or "Lola"
-            "kid_player": "Evan",
-            "evan_team": evan_team,
-            "lola_team": lola_team,
-            "evan_idx": 0,
-            "lola_idx": 0,
-            "banner": "Random teams of 6 dealt for Evan and Lola! Swap any Pokémon or start the battle.",
+            "turn": "Ash",    # "Ash" or "Gary"
+            "ash_team": ash_team,
+            "gary_team": gary_team,
+            "ash_idx": 0,
+            "gary_idx": 0,
+            "banner": "Random teams of 6 dealt for Ash and Gary! Swap any Pokémon or start the battle.",
         }
 
 
 def check_winner(game: dict) -> str | None:
-    evan_cur = game["evan_team"][game["evan_idx"]]
-    lola_cur = game["lola_team"][game["lola_idx"]]
+    ash_cur = game["ash_team"][game["ash_idx"]]
+    gary_cur = game["gary_team"][game["gary_idx"]]
 
-    if lola_cur["hp"] == 0:
-        nxt = next_alive_idx(game["lola_team"], game["lola_idx"])
+    if gary_cur["hp"] == 0:
+        nxt = next_alive_idx(game["gary_team"], game["gary_idx"])
         if nxt is None:
-            return "Evan"
-        game["lola_idx"] = nxt
-        game["banner"] += f" {lola_cur['name']} fainted! Lola sends out {game['lola_team'][nxt]['name']}!"
+            return "Ash"
+        game["gary_idx"] = nxt
+        game["banner"] += f" {gary_cur['name']} fainted! Gary sends out {game['gary_team'][nxt]['name']}!"
 
-    if evan_cur["hp"] == 0:
-        nxt = next_alive_idx(game["evan_team"], game["evan_idx"])
+    if ash_cur["hp"] == 0:
+        nxt = next_alive_idx(game["ash_team"], game["ash_idx"])
         if nxt is None:
-            return "Lola"
-        game["evan_idx"] = nxt
-        game["banner"] += f" {evan_cur['name']} fainted! Evan sends out {game['evan_team'][nxt]['name']}!"
+            return "Gary"
+        game["ash_idx"] = nxt
+        game["banner"] += f" {ash_cur['name']} fainted! Ash sends out {game['ash_team'][nxt]['name']}!"
 
     return None
 
@@ -72,78 +71,52 @@ def hp_bar_markup(fighter: dict) -> str:
     )
 
 
-def render_six_row_html(team: list[dict], active_idx: int, accent: str) -> str:
-    """Renders all 6 Pokémon in a single horizontal row even on narrow phone screens, with name under image."""
-    tiles = []
-    for i, m in enumerate(team):
-        is_active = i == active_idx
-        fainted = m["hp"] == 0
-        border = f"2px solid {accent}" if is_active else "1px solid #cbd5e1"
-        bg = "#fef9c3" if is_active else "#ffffff"
-        opacity = "0.35" if fainted else "1.0"
-        pointer = "★ " if is_active else ""
-        tiles.append(
-            f'<div style="flex:1 1 0;min-width:0;text-align:center;background:{bg};'
-            f'border:{border};border-radius:8px;padding:4px 2px;opacity:{opacity};color:#0f172a;">'
-            f'<img src="{m["sprite"]}" style="width:100%;max-width:52px;height:auto;aspect-ratio:1/1;object-fit:contain;display:block;margin:0 auto;">'
-            f'<div style="font-size:10px;font-weight:700;line-height:1.15;margin-top:3px;'
-            f'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{pointer}{m["name"]}</div>'
-            f'</div>'
-        )
-    return (
-        f'<div style="display:flex;flex-direction:row;flex-wrap:nowrap;gap:4px;width:100%;margin-top:6px;">'
-        f'{"".join(tiles)}</div>'
-    )
-
-
-def render_team_panel(player_key: str, team: list[dict], idx: int, is_turn: bool):
-    info = TRAINERS[player_key]
-    turn_tag = '<span style="background:#fef08a;color:#111827;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;">TURN</span>' if is_turn else ""
-    st.markdown(
-        f"""
-        <div style="border:2px solid {info['color']};border-radius:12px;padding:8px;background:#f8fafc;color:#0f172a;margin-bottom:6px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-                <span style="font-size:15px;font-weight:800;">{info['badge']} {info['label']}</span>
-                {turn_tag}
-            </div>
-            {render_six_row_html(team, idx, info['color'])}
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
-def render_active_matchup(evan_fighter: dict, lola_fighter: dict, turn_key: str):
-    """Shows the 2 battling Pokémon side by side so damage and HP changes are clear on mobile."""
-    evan_border = "3px solid #2563eb" if turn_key == "Evan" else "2px solid #93c5fd"
-    lola_border = "3px solid #dc2626" if turn_key == "Lola" else "2px solid #fca5a5"
+def render_active_matchup(ash_fighter: dict, gary_fighter: dict, turn_key: str):
+    """Shows the 2 battling Pokémon side by side so damage and HP changes are visible on mobile."""
+    ash_border = "3px solid #2563eb" if turn_key == "Ash" else "2px solid #93c5fd"
+    gary_border = "3px solid #dc2626" if turn_key == "Gary" else "2px solid #fca5a5"
     st.markdown(
         f"""
         <div style="display:flex;flex-direction:row;gap:8px;align-items:stretch;width:100%;margin-bottom:8px;">
-            <div style="flex:1;min-width:0;border:{evan_border};border-radius:12px;padding:8px;background:#ffffff;color:#0f172a;text-align:center;">
-                <div style="font-size:11px;font-weight:700;color:#2563eb;">👦 EVAN</div>
-                <img src="{evan_fighter['sprite']}" style="width:74px;height:74px;object-fit:contain;display:block;margin:2px auto;">
-                <div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{evan_fighter['name']}</div>
+            <div style="flex:1;min-width:0;border:{ash_border};border-radius:12px;padding:8px;background:#ffffff;color:#0f172a;text-align:center;">
+                <div style="font-size:11px;font-weight:700;color:#2563eb;">🧢 ASH</div>
+                <img src="{ash_fighter['sprite']}" style="width:74px;height:74px;object-fit:contain;display:block;margin:2px auto;">
+                <div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{ash_fighter['name']}</div>
                 <div style="font-size:10px;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                    {evan_fighter['moves'][0]} / {evan_fighter['moves'][1]}
+                    {ash_fighter['moves'][0]} / {ash_fighter['moves'][1]}
                 </div>
-                {hp_bar_markup(evan_fighter)}
-                <div style="font-size:11px;margin-top:2px;">🍓 {evan_fighter['berries']}</div>
+                {hp_bar_markup(ash_fighter)}
+                <div style="font-size:11px;margin-top:2px;">🍓 {ash_fighter['berries']}</div>
             </div>
-            <div style="flex:1;min-width:0;border:{lola_border};border-radius:12px;padding:8px;background:#ffffff;color:#0f172a;text-align:center;">
-                <div style="font-size:11px;font-weight:700;color:#dc2626;">👧 LOLA</div>
-                <img src="{lola_fighter['sprite']}" style="width:74px;height:74px;object-fit:contain;display:block;margin:2px auto;">
-                <div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{lola_fighter['name']}</div>
+            <div style="flex:1;min-width:0;border:{gary_border};border-radius:12px;padding:8px;background:#ffffff;color:#0f172a;text-align:center;">
+                <div style="font-size:11px;font-weight:700;color:#dc2626;">😎 GARY</div>
+                <img src="{gary_fighter['sprite']}" style="width:74px;height:74px;object-fit:contain;display:block;margin:2px auto;">
+                <div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{gary_fighter['name']}</div>
                 <div style="font-size:10px;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                    {lola_fighter['moves'][0]} / {lola_fighter['moves'][1]}
+                    {gary_fighter['moves'][0]} / {gary_fighter['moves'][1]}
                 </div>
-                {hp_bar_markup(lola_fighter)}
-                <div style="font-size:11px;margin-top:2px;">🍓 {lola_fighter['berries']}</div>
+                {hp_bar_markup(gary_fighter)}
+                <div style="font-size:11px;margin-top:2px;">🍓 {gary_fighter['berries']}</div>
             </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
+
+
+def render_team_row(player_key: str, team: list[dict], active_idx: int, is_turn: bool):
+    """Renders all 6 Pokémon in a single horizontal row using st.columns(6) with name under image."""
+    info = TRAINERS[player_key]
+    turn_label = " • ACTIVE TURN" if is_turn else ""
+    st.markdown(f"**{info['badge']} {info['label']}'s Team (6){turn_label}**")
+
+    cols = st.columns(6, gap="small")
+    for i, m in enumerate(team):
+        with cols[i]:
+            marker = "★" if i == active_idx else ("💤" if m["hp"] == 0 else "")
+            if m["sprite"]:
+                st.image(m["sprite"], use_container_width=True)
+            st.caption(f"{marker} {m['name']} ({m['hp']})")
 
 
 def main():
@@ -151,18 +124,16 @@ def main():
     init_state(catalog)
     game = st.session_state.game
 
-    # Keep Streamlit columns horizontal even on small mobile screens + style Blue, Red, Green, Yellow buttons
+    # Keep columns horizontal on mobile and style Blue, Red, Green, Yellow buttons
     st.markdown(
         """
         <style>
         @media (max-width: 640px) {
             [data-testid="stHorizontalBlock"] {
                 flex-direction: row !important;
-                flex-wrap: wrap !important;
-                gap: 6px !important;
+                gap: 4px !important;
             }
             [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
-                flex: 1 1 45% !important;
                 min-width: 0 !important;
             }
         }
@@ -177,68 +148,60 @@ def main():
 
     st.info(f"💬 {game['banner']}")
 
-    evan_fighter = game["evan_team"][game["evan_idx"]]
-    lola_fighter = game["lola_team"][game["lola_idx"]]
+    ash_fighter = game["ash_team"][game["ash_idx"]]
+    gary_fighter = game["gary_team"][game["gary_idx"]]
 
-    # Show active battling Pokémon + damage/HP right up top so it stays visible during turns on mobile
-    render_active_matchup(evan_fighter, lola_fighter, game["turn"] if game["phase"] == "battle" else "")
+    render_active_matchup(ash_fighter, gary_fighter, game["turn"] if game["phase"] == "battle" else "")
 
     if game["phase"] == "prep":
-        c1, c2, c3, c4 = st.columns([2, 2, 2, 2])
+        c1, c2, c3 = st.columns([2, 2, 2])
         with c1:
-            game["evan_idx"] = st.selectbox(
-                "Evan picks from 6:",
+            game["ash_idx"] = st.selectbox(
+                "Ash picks from 6:",
                 range(6),
-                index=game["evan_idx"],
-                format_func=lambda i: f"{i+1}. {game['evan_team'][i]['name']}",
+                index=game["ash_idx"],
+                format_func=lambda i: f"{i+1}. {game['ash_team'][i]['name']}",
             )
         with c2:
-            game["lola_idx"] = st.selectbox(
-                "Lola picks from 6:",
+            game["gary_idx"] = st.selectbox(
+                "Gary picks from 6:",
                 range(6),
-                index=game["lola_idx"],
-                format_func=lambda i: f"{i+1}. {game['lola_team'][i]['name']}",
+                index=game["gary_idx"],
+                format_func=lambda i: f"{i+1}. {game['gary_team'][i]['name']}",
             )
         with c3:
-            game["kid_player"] = st.selectbox(
-                "Kid helper favors:",
-                ["Evan", "Lola"],
-                index=0 if game["kid_player"] == "Evan" else 1,
-            )
             if st.button("🔁 Swap Selected Pokémon", use_container_width=True):
-                e_i, l_i = game["evan_idx"], game["lola_idx"]
-                e_name, l_name = game["evan_team"][e_i]["name"], game["lola_team"][l_i]["name"]
-                e_rec = next(r for r in catalog if r["name"].replace("-", " ").title() == e_name)
-                l_rec = next(r for r in catalog if r["name"].replace("-", " ").title() == l_name)
-                game["evan_team"][e_i] = make_fighter(l_rec)
-                game["lola_team"][l_i] = make_fighter(e_rec)
-                game["banner"] = f"Swapped {e_name} and {l_name} between Evan and Lola!"
+                a_i, g_i = game["ash_idx"], game["gary_idx"]
+                a_name, g_name = game["ash_team"][a_i]["name"], game["gary_team"][g_i]["name"]
+                a_rec = next(r for r in catalog if r["name"].replace("-", " ").title() == a_name)
+                g_rec = next(r for r in catalog if r["name"].replace("-", " ").title() == g_name)
+                game["ash_team"][a_i] = make_fighter(g_rec)
+                game["gary_team"][g_i] = make_fighter(a_rec)
+                game["banner"] = f"Swapped {a_name} and {g_name} between Ash and Gary!"
                 st.rerun()
-        with c4:
             if st.button("🎲 New Random 6v6", use_container_width=True):
-                evan_team, lola_team = deal_random_6v6(catalog)
-                game["evan_team"], game["lola_team"] = evan_team, lola_team
-                game["evan_idx"], game["lola_idx"] = 0, 0
-                game["banner"] = "Dealt 6 new random Pokémon to Evan and Lola!"
+                ash_team, gary_team = deal_random_6v6(catalog)
+                game["ash_team"], game["gary_team"] = ash_team, gary_team
+                game["ash_idx"], game["gary_idx"] = 0, 0
+                game["banner"] = "Dealt 6 new random Pokémon to Ash and Gary!"
                 st.rerun()
             if st.button("⚔️ Start Battle", type="primary", use_container_width=True):
                 game["phase"] = "battle"
-                game["turn"] = "Evan"
-                game["banner"] = f"Battle on! {game['evan_team'][game['evan_idx']]['name']} is ready for Evan!"
+                game["turn"] = "Ash"
+                game["banner"] = f"Battle on! {game['ash_team'][game['ash_idx']]['name']} is ready for Ash!"
                 st.rerun()
     else:
         active_key = game["turn"]
-        defender_key = "Lola" if active_key == "Evan" else "Evan"
-        attacker = evan_fighter if active_key == "Evan" else lola_fighter
-        defender = lola_fighter if active_key == "Evan" else evan_fighter
-        active_team = game["evan_team"] if active_key == "Evan" else game["lola_team"]
-        idx_field = "evan_idx" if active_key == "Evan" else "lola_idx"
+        defender_key = "Gary" if active_key == "Ash" else "Ash"
+        attacker = ash_fighter if active_key == "Ash" else gary_fighter
+        defender = gary_fighter if active_key == "Ash" else ash_fighter
+        active_team = game["ash_team"] if active_key == "Ash" else game["gary_team"]
+        idx_field = "ash_idx" if active_key == "Ash" else "gary_idx"
 
         st.markdown(f"**{TRAINERS[active_key]['badge']} {active_key}'s Turn ({attacker['name']})**")
 
-        # 4 Color-Coded Action Buttons: Blue, Red, Green, Yellow
+        # 4 Color-Coded Action Buttons: Blue, Red, Green, Yellow (Silly Face)
         b1, b2, b3, b4 = st.columns(4)
-        kid_assist_active = active_key == game["kid_player"]
 
         with b1:
             st.markdown('<span class="btn-blue"></span>', unsafe_allow_html=True)
@@ -251,14 +214,14 @@ def main():
             green_clicked = st.button(f"🟢 Eat Berry ({attacker['berries']})", key="btn_green_eat", use_container_width=True)
         with b4:
             st.markdown('<span class="btn-yellow"></span>', unsafe_allow_html=True)
-            yellow_clicked = st.button("🟡 🤪 Silly Face", key="btn_yellow_silly", use_container_width=True)
+            yellow_clicked = st.button("🟡 🤪", key="btn_yellow_silly", use_container_width=True)
 
         action_taken = False
         if blue_clicked:
-            game["banner"] = apply_attack(attacker, defender, 0, kid_win_assist=kid_assist_active)
+            game["banner"] = apply_attack(attacker, defender, 0)
             action_taken = True
         elif red_clicked:
-            game["banner"] = apply_attack(attacker, defender, 1, kid_win_assist=kid_assist_active)
+            game["banner"] = apply_attack(attacker, defender, 1)
             action_taken = True
         elif green_clicked:
             game["banner"] = apply_eat(attacker)
@@ -296,9 +259,9 @@ def main():
                 del st.session_state.game
                 st.rerun()
 
-    # All 6 Pokémon per team displayed horizontally with names directly below each image
-    render_team_panel("Evan", game["evan_team"], game["evan_idx"], game["phase"] == "battle" and game["turn"] == "Evan")
-    render_team_panel("Lola", game["lola_team"], game["lola_idx"], game["phase"] == "battle" and game["turn"] == "Lola")
+    # All 6 Pokémon per team in one horizontal row with name directly beneath each image
+    render_team_row("Ash", game["ash_team"], game["ash_idx"], game["phase"] == "battle" and game["turn"] == "Ash")
+    render_team_row("Gary", game["gary_team"], game["gary_idx"], game["phase"] == "battle" and game["turn"] == "Gary")
 
 
 if __name__ == "__main__":
