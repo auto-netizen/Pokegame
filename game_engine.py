@@ -37,14 +37,14 @@ ALL_151 = [
 ]
 
 TRAINERS = {
-    "Evan": {
-        "label": "Evan",
-        "badge": "👦",
+    "Ash": {
+        "label": "Ash",
+        "badge": "🧢",
         "color": "#2563eb",
     },
-    "Lola": {
-        "label": "Lola",
-        "badge": "👧",
+    "Gary": {
+        "label": "Gary",
+        "badge": "😎",
         "color": "#dc2626",
     },
 }
@@ -122,7 +122,7 @@ def next_alive_idx(team: list[dict], current_idx: int) -> int | None:
     return None
 
 
-def apply_attack(attacker: dict, defender: dict, move_idx: int, kid_win_assist: bool = False) -> str:
+def apply_attack(attacker: dict, defender: dict, move_idx: int) -> str:
     move_name = attacker["moves"][move_idx]
     base_dmg = random.randint(24, 38) if move_idx == 1 else random.randint(18, 28)
 
@@ -136,9 +136,6 @@ def apply_attack(attacker: dict, defender: dict, move_idx: int, kid_win_assist: 
             break
 
     dmg = int(base_dmg * mult)
-    if kid_win_assist:
-        dmg = max(1, int(dmg * 0.45))
-
     defender["hp"] = max(0, defender["hp"] - dmg)
     return f"{attacker['name']} used {move_name} for {dmg} damage!{eff_msg}"
 
@@ -154,24 +151,30 @@ def apply_eat(fighter: dict) -> str:
 
 def apply_silly_face(active_player: str, state: dict) -> str:
     """
-    Shows a silly face emoji and helps ensure the kid you are playing with can win
-    if the other player (such as an adult) is currently ahead.
+    Triggered by the yellow silly-face button during battle.
+    If the active player is behind on total team HP (helping a younger player win
+    when ahead/winning against them), the silly face deals extra distraction damage
+    to the opponent and boosts the active Pokémon.
     """
     face = random.choice(SILLY_FACES)
-    evan_hp = team_total_hp(state["evan_team"])
-    lola_hp = team_total_hp(state["lola_team"])
+    ash_hp = team_total_hp(state["ash_team"])
+    gary_hp = team_total_hp(state["gary_team"])
 
-    if active_player == "Evan" and lola_hp > evan_hp:
-        opp = state["lola_team"][state["lola_idx"]]
-        bonus_chip = 22
+    if active_player == "Ash" and gary_hp > ash_hp:
+        opp = state["gary_team"][state["gary_idx"]]
+        me = state["ash_team"][state["ash_idx"]]
+        bonus_chip = 25
         opp["hp"] = max(0, opp["hp"] - bonus_chip)
-        return f"{face} Evan made a silly face! {opp['name']} giggled and took {bonus_chip} silly-distraction damage!"
-    elif active_player == "Lola" and evan_hp > lola_hp:
-        opp = state["evan_team"][state["evan_idx"]]
-        bonus_chip = 22
+        me["hp"] = min(me["max_hp"], me["hp"] + 15)
+        return f"{face} Ash made a silly face! {opp['name']} giggled (-{bonus_chip} HP) and {me['name']} got +15 HP!"
+    elif active_player == "Gary" and ash_hp > gary_hp:
+        opp = state["ash_team"][state["ash_idx"]]
+        me = state["gary_team"][state["gary_idx"]]
+        bonus_chip = 25
         opp["hp"] = max(0, opp["hp"] - bonus_chip)
-        return f"{face} Lola made a silly face! {opp['name']} giggled and took {bonus_chip} silly-distraction damage!"
+        me["hp"] = min(me["max_hp"], me["hp"] + 15)
+        return f"{face} Gary made a silly face! {opp['name']} giggled (-{bonus_chip} HP) and {me['name']} got +15 HP!"
     else:
-        me = state["evan_team"][state["evan_idx"]] if active_player == "Evan" else state["lola_team"][state["lola_idx"]]
+        me = state["ash_team"][state["ash_idx"]] if active_player == "Ash" else state["gary_team"][state["gary_idx"]]
         me["hp"] = min(me["max_hp"], me["hp"] + 15)
         return f"{face} {active_player} made a silly face! {me['name']} laughed and got +15 HP!"
