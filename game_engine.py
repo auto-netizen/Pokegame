@@ -36,132 +36,107 @@ ALL_151 = [
     )
 ]
 
-TRAINERS = {
-    "Ash": {"label": "Ash", "badge": "🧢", "color": "#2563eb"},
-    "Gary": {"label": "Gary", "badge": "😎", "color": "#dc2626"},
+GYM_DATA = {
+    "Boulder": {
+        "icon": "🪨",
+        "leader": "Brock",
+        "leader_badge": "🪨",
+        "gym_type": "rock",
+        "gym_name": "Pewter City Rock Gym",
+        "bg": "#e7e5e4",
+        "border": "#78716c",
+        "advantage_hint": "Water or Grass types are strong against Rock!",
+        "strong_types": ["water", "grass"],
+        "roster": ["Geodude", "Onix"],
+    },
+    "Cascade": {
+        "icon": "💧",
+        "leader": "Misty",
+        "leader_badge": "💧",
+        "gym_type": "water",
+        "gym_name": "Cerulean City Water Gym",
+        "bg": "#e0f2fe",
+        "border": "#0284c7",
+        "advantage_hint": "Electric or Grass types are strong against Water!",
+        "strong_types": ["electric", "grass"],
+        "roster": ["Staryu", "Starmie", "Goldeen", "Psyduck"],
+    },
+    "Thunder": {
+        "icon": "⚡",
+        "leader": "Lt. Surge",
+        "leader_badge": "⚡",
+        "gym_type": "electric",
+        "gym_name": "Vermilion City Electric Gym",
+        "bg": "#fef9c3",
+        "border": "#ca8a04",
+        "advantage_hint": "Ground types are strong against Electric!",
+        "strong_types": ["ground"],
+        "roster": ["Voltorb", "Raichu"],
+    },
+    "Rainbow": {
+        "icon": "🌿",
+        "leader": "Erika",
+        "leader_badge": "🌿",
+        "gym_type": "grass",
+        "gym_name": "Celadon City Grass Gym",
+        "bg": "#dcfce7",
+        "border": "#16a34a",
+        "advantage_hint": "Fire, Flying, Ice, or Bug types are strong against Grass!",
+        "strong_types": ["fire", "flying", "ice", "bug"],
+        "roster": ["Tangela", "Weepinbell", "Gloom", "Vileplume"],
+    },
+    "Soul": {
+        "icon": "🩷",
+        "leader": "Koga",
+        "leader_badge": "🩷",
+        "gym_type": "poison",
+        "gym_name": "Fuchsia City Poison Gym",
+        "bg": "#f3e8ff",
+        "border": "#9333ea",
+        "advantage_hint": "Ground or Psychic types are strong against Poison!",
+        "strong_types": ["ground", "psychic"],
+        "roster": ["Venonat", "Golbat", "Weezing"],
+    },
+    "Marsh": {
+        "icon": "🔮",
+        "leader": "Sabrina",
+        "leader_badge": "🔮",
+        "gym_type": "psychic",
+        "gym_name": "Saffron City Psychic Gym",
+        "bg": "#fce7f3",
+        "border": "#db2777",
+        "advantage_hint": "Bug or Ghost types are strong against Psychic!",
+        "strong_types": ["bug", "ghost"],
+        "roster": ["Abra", "Kadabra", "Alakazam", "Mr-mime"],
+    },
+    "Volcano": {
+        "icon": "🔥",
+        "leader": "Blaine",
+        "leader_badge": "🔥",
+        "gym_type": "fire",
+        "gym_name": "Cinnabar Island Fire Gym",
+        "bg": "#ffedd5",
+        "border": "#ea580c",
+        "advantage_hint": "Water, Ground, or Rock types are strong against Fire!",
+        "strong_types": ["water", "ground", "rock"],
+        "roster": ["Ninetales", "Rapidash", "Magmar"],
+    },
+    "Earth": {
+        "icon": "🌱",
+        "leader": "Giovanni",
+        "leader_badge": "🌱",
+        "gym_type": "ground",
+        "gym_name": "Viridian City Ground Gym",
+        "bg": "#fef3c7",
+        "border": "#b45309",
+        "advantage_hint": "Water, Grass, or Ice types are strong against Ground!",
+        "strong_types": ["water", "grass", "ice"],
+        "roster": ["Rhyhorn", "Rhydon", "Dugtrio", "Nidoking"],
+    },
 }
 
-KANTO_BADGES = [
-    "🪨 Boulder",
-    "💧 Cascade",
-    "⚡ Thunder",
-    "🌿 Rainbow",
-    "🩷 Soul",
-    "🔮 Marsh",
-    "🔥 Volcano",
-    "🌱 Earth",
-]
+BADGE_ORDER = list(GYM_DATA.keys())
 
 SUPER_EFFECTIVE = {
     ("fire", "grass"), ("fire", "ice"), ("fire", "bug"),
-    ("water", "fire"), ("water", "ground"), ("water", "rock"),
-    ("grass", "water"), ("grass", "ground"), ("grass", "rock"),
-    ("electric", "water"), ("electric", "flying"),
-    ("ice", "grass"), ("ice", "ground"), ("ice", "flying"), ("ice", "dragon"),
-    ("fighting", "normal"), ("fighting", "ice"), ("fighting", "rock"),
-    ("ground", "fire"), ("ground", "electric"), ("ground", "poison"), ("ground", "rock"),
-    ("psychic", "fighting"), ("psychic", "poison"),
-    ("bug", "grass"), ("bug", "psychic"),
-    ("rock", "fire"), ("rock", "ice"), ("rock", "flying"), ("rock", "bug"),
-    ("ghost", "psychic"), ("ghost", "ghost"),
-    ("dragon", "dragon"),
-}
-
-SILLY_FACES = ["🤪", "😜", "🙃", "😝", "🤡"]
-
-
-def fetch_pokemon_record(poke_id: int, display_name: str) -> dict:
-    url = f"https://pokeapi.co/api/v2/pokemon/{poke_id}"
-    data = requests.get(url, timeout=10).json()
-    types = [t["type"]["name"] for t in data["types"]]
-    sprite = (
-        data["sprites"]["other"]["official-artwork"]["front_default"]
-        or data["sprites"]["front_default"]
-    )
-
-    known_moves = []
-    for item in data["moves"]:
-        mv = item["move"]["name"].replace("-", " ").title()
-        if mv not in known_moves:
-            known_moves.append(mv)
-
-    if len(known_moves) == 0:
-        moves = ["Tackle", "Tackle"]
-    elif len(known_moves) == 1:
-        moves = [known_moves[0], "Tackle"]
-    else:
-        moves = [known_moves[0], known_moves[1]]
-
-    base_hp = next((s["base_stat"] for s in data["stats"] if s["stat"]["name"] == "hp"), 60)
-    max_hp = max(80, min(120, base_hp + 20))
-
-    return {
-        "id": poke_id,
-        "name": display_name.replace("-", " ").title(),
-        "types": types,
-        "sprite": sprite,
-        "moves": moves,
-        "max_hp": max_hp,
-    }
-
-
-def make_fighter(record: dict) -> dict:
-    return {
-        **record,
-        "hp": record["max_hp"],
-        "berries": 3,
-    }
-
-
-def next_alive_idx(team: list[dict], current_idx: int) -> int | None:
-    for offset in range(1, len(team) + 1):
-        idx = (current_idx + offset) % len(team)
-        if team[idx]["hp"] > 0:
-            return idx
-    return None
-
-
-def apply_attack(attacker: dict, defender: dict, move_idx: int) -> str:
-    move_name = attacker["moves"][move_idx]
-    base_dmg = random.randint(15, 25) if move_idx == 1 else random.randint(10, 20)
-
-    atk_type = attacker["types"][0]
-    mult = 1.0
-    eff_msg = ""
-    for def_type in defender["types"]:
-        if (atk_type, def_type) in SUPER_EFFECTIVE:
-            mult = 1.5
-            eff_msg = " Super effective!"
-            break
-
-    dmg = int(base_dmg * mult)
-    defender["hp"] = max(0, defender["hp"] - dmg)
-    return f"{attacker['name']} used {move_name} for {dmg} damage!{eff_msg}"
-
-
-def apply_eat(fighter: dict) -> str:
-    if fighter["berries"] <= 0:
-        return f"{fighter['name']} has no snacks left!"
-    fighter["berries"] -= 1
-    heal = 20
-    fighter["hp"] = min(fighter["max_hp"], fighter["hp"] + heal)
-    return f"{fighter['name']} ate a berry and got +{heal} HP!"
-
-
-def apply_silly_face(active_player: str, state: dict) -> str:
-    """Skip turn move with a silly face and no damage dealt."""
-    face = random.choice(SILLY_FACES)
-    me = state["ash_team"][state["ash_idx"]] if active_player == "Ash" else state["gary_team"][state["gary_idx"]]
-    me["hp"] = min(me["max_hp"], me["hp"] + 10)
-    return f"{face} {active_player} did a silly skip! No damage — {me['name']} got +10 HP!"
-
-
-def award_sequential_badge(badges_by_trainer: dict, winner: str) -> str:
-    earned = badges_by_trainer.setdefault(winner, [])
-    for b in KANTO_BADGES:
-        if b not in earned:
-            earned.append(b)
-            return b
-    next_b = KANTO_BADGES[len(earned) % len(KANTO_BADGES)]
-    earned.append(next_b)
-    return next_b
+    ("water", "fire"), ("water", "ground"), ("water", "rock
