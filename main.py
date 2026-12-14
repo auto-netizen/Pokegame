@@ -3,14 +3,16 @@ from game_engine import (
     ALL_151,
     BADGE_ORDER,
     GYM_DATA,
+    POKEMON_TYPES,
     apply_attack,
     apply_eat,
     apply_silly_face,
     award_sequential_badge,
-    build_ash_candidates,
     build_gym_leader_team,
+    build_starter_ash_team,
     fetch_pokemon_record,
     next_alive_idx,
+    pick_random_pokemon_by_type,
 )
 
 st.set_page_config(page_title="Ash's Kanto Gym Challenge", page_icon="⚡", layout="wide")
@@ -30,14 +32,13 @@ def init_state(catalog: list[dict]):
             "phase": "select_badge",  # "select_badge", "pick_team", "battle", "won"
             "badge_key": default_badge,
             "turn": "Ash",
-            "ash_pool": build_ash_candidates(catalog, default_badge),
-            "ash_team": [],
+            "ash_team": build_starter_ash_team(catalog, default_badge),
             "leader_team": build_gym_leader_team(catalog, default_badge),
             "ash_idx": 0,
             "leader_idx": 0,
             "winner": None,
             "anim": None,
-            "banner": "Pick a Kanto Badge to enter its Gym and choose Pokémon with strong types!",
+            "banner": "Pick a Kanto Badge to enter its Gym and choose Pokémon types for Ash!",
         }
 
 
@@ -127,7 +128,7 @@ def render_active_matchup(ash_fighter: dict, leader_fighter: dict, leader_name: 
     )
 
 
-def render_team_row(label: str, team: list[dict], active_idx: int, is_turn: bool):
+def render_team_row(label: str, team: list[dict], active_idx: int, is_turn: bool, show_types: bool = False):
     alive = sum(1 for m in team if m["hp"] > 0)
     turn_label = " • ACTIVE TURN" if is_turn else ""
     st.markdown(f"**{label} ({alive}/6){turn_label}**")
@@ -138,7 +139,8 @@ def render_team_row(label: str, team: list[dict], active_idx: int, is_turn: bool
             marker = "★" if i == active_idx else ("💤" if m["hp"] == 0 else f"{i+1}.")
             if m["sprite"]:
                 st.image(m["sprite"], use_container_width=True)
-            st.caption(f"{marker} {m['name']} ({m['hp']})")
+            t_txt = f" [{m['types'][0].title()}]" if show_types and m.get("types") else ""
+            st.caption(f"{marker} {m['name']}{t_txt} ({m['hp']})")
 
 
 def main():
@@ -211,46 +213,51 @@ def main():
         if st.button("🏅 Select Badge & Pick Ash's Team", type="primary", use_container_width=True):
             game["badge_key"] = chosen_badge
             game["leader_team"] = build_gym_leader_team(catalog, chosen_badge)
-            game["ash_pool"] = build_ash_candidates(catalog, chosen_badge)
-            game["ash_team"] = []
+            game["ash_team"] = build_starter_ash_team(catalog, chosen_badge)
             game["ash_idx"] = 0
             game["leader_idx"] = 0
             game["phase"] = "pick_team"
             game["banner"] = (
                 f"Entered {GYM_DATA[chosen_badge]['gym_name']}! "
-                f"Pick Pokémon for Ash with strong types: {GYM_DATA[chosen_badge]['advantage_hint']}"
+                f"Pick a type for any slot to roll a matching Pokémon — tap again anytime to re-pick!"
             )
             st.rerun()
 
     elif game["phase"] == "pick_team":
-        st.markdown(f"**Pick up to 6 Pokémon for Ash to beat {leader_name} ({gym['advantage_hint']})**")
-        pool = game["ash_pool"]
-        labels = [
-            f"{m['name']} [{', '.join(t.title() for t in m['types'])}]"
-            for m in pool
-        ]
-        selected_labels = st.multiselect(
-            "Choose Ash's team (1–6 Pokémon):",
-            options=labels,
-            default=labels[: min(3, len(labels))],
-            max_selections=6,
-        )
-        c1, c2 = st.columns(2)
-        with c1:
-            if st.button("🔀 Shuffle Choices", use_container_width=True):
-                game["ash_pool"] = build_ash_candidates(catalog, badge_key)
+        st.markdown(f"**Pick a Type for Ash's Pokémon ({gym['advantage_hint']})**")
+        render_team_row("🧢 Ash's Team (Pictures)", game["ash_team"], game["ash_idx"], False, show_types=True)
+
+        default_type = gym["strong_types"][0]
+        c_slot, c_type, c_btn = st.columns([2, 2, 2])
+        with c_slot:
+            slot_i = st.selectbox(
+                "Which slot (#1–6) to pick/re-pick:",
+                range(6),
+                format_func=lambda i: f"Slot #{i+1}: {game['ash_team'][i]['name']}",
+            )
+        with c_type:
+            chosen_type = st.selectbox(
+                "Choose a Pokémon type:",
+                POKEMON_TYPES,
+                index=POKEMON_TYPES.index(default_type) if default_type in POKEMON_TYPES else 0,
+                format_func=lambda t: t.title(),
+            )
+        with c_btn:
+            st.markdown("<div style='height:26px;'></div>", unsafe_allow_html=True)
+            if st.button(f"🎲 Roll {chosen_type.title()} for #{slot_i+1}", use_container_width=True):
+                used = {m["id"] for idx, m in enumerate(game["ash_team"]) if idx != slot_i}
+                new_poke = pick_random_pokemon_by_type(catalog, chosen_type, used)
+                game["ash_team"][slot_i] = new_poke
+                game["banner"] = f"Slot #{slot_i+1} is now {new_poke['name']} ({chosen_type.title()})! Pick again anytime."
                 st.rerun()
-        with c2:
+
+        a1, a2 = st.columns(2)
+        with a1:
+            if st.button("🏅 Change Badge", use_container_width=True):
+                game["phase"] = "select_badge"
+                st.rerun()
+        with a2:
             if st.button("⚔️ Start Gym Battle", type="primary", use_container_width=True):
-                chosen_team = []
-                for lbl in selected_labels:
-                    idx = labels.index(lbl)
-                    chosen_team.append(dict(pool[idx]))
-                if not chosen_team:
-                    chosen_team = [dict(pool[0])]
-                while len(chosen_team) < 6:
-                    chosen_team.append(dict(pool[len(chosen_team) % len(pool)]))
-                game["ash_team"] = chosen_team[:6]
                 game["ash_idx"] = 0
                 game["leader_idx"] = 0
                 game["turn"] = "Ash"
@@ -260,7 +267,7 @@ def main():
                 game["banner"] = f"Gym Battle starts! Ash sends {game['ash_team'][0]['name']} vs {leader_name}'s {game['leader_team'][0]['name']}!"
                 st.rerun()
 
-        render_team_row(f"{gym['leader_badge']} {leader_name}'s Gym Team", game["leader_team"], 0, False)
+        render_team_row(f"{gym['leader_badge']} {leader_name}'s Gym Team", game["leader_team"], 0, False, show_types=True)
 
     elif game["phase"] == "battle":
         ash_fighter = game["ash_team"][game["ash_idx"]]
