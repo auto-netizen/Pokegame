@@ -139,4 +139,141 @@ BADGE_ORDER = list(GYM_DATA.keys())
 
 SUPER_EFFECTIVE = {
     ("fire", "grass"), ("fire", "ice"), ("fire", "bug"),
-    ("water", "fire"), ("water", "ground"), ("water", "rock
+    ("water", "fire"), ("water", "ground"), ("water", "rock"),
+    ("grass", "water"), ("grass", "ground"), ("grass", "rock"),
+    ("electric", "water"), ("electric", "flying"),
+    ("ice", "grass"), ("ice", "ground"), ("ice", "flying"), ("ice", "dragon"),
+    ("fighting", "normal"), ("fighting", "ice"), ("fighting", "rock"),
+    ("ground", "fire"), ("ground", "electric"), ("ground", "poison"), ("ground", "rock"),
+    ("psychic", "fighting"), ("psychic", "poison"),
+    ("bug", "grass"), ("bug", "psychic"),
+    ("rock", "fire"), ("rock", "ice"), ("rock", "flying"), ("rock", "bug"),
+    ("ghost", "psychic"), ("ghost", "ghost"),
+    ("dragon", "dragon"),
+}
+
+SILLY_FACES = ["🤪", "😜", "🙃", "😝", "🤡"]
+
+
+def fetch_pokemon_record(poke_id: int, display_name: str) -> dict:
+    url = f"https://pokeapi.co/api/v2/pokemon/{poke_id}"
+    data = requests.get(url, timeout=10).json()
+    types = [t["type"]["name"] for t in data["types"]]
+    sprite = (
+        data["sprites"]["other"]["official-artwork"]["front_default"]
+        or data["sprites"]["front_default"]
+    )
+
+    known_moves = []
+    for item in data["moves"]:
+        mv = item["move"]["name"].replace("-", " ").title()
+        if mv not in known_moves:
+            known_moves.append(mv)
+
+    if len(known_moves) == 0:
+        moves = ["Tackle", "Tackle"]
+    elif len(known_moves) == 1:
+        moves = [known_moves[0], "Tackle"]
+    else:
+        moves = [known_moves[0], known_moves[1]]
+
+    base_hp = next((s["base_stat"] for s in data["stats"] if s["stat"]["name"] == "hp"), 60)
+    max_hp = max(80, min(120, base_hp + 20))
+
+    return {
+        "id": poke_id,
+        "name": display_name.replace("-", " ").title(),
+        "types": types,
+        "sprite": sprite,
+        "moves": moves,
+        "max_hp": max_hp,
+    }
+
+
+def make_fighter(record: dict) -> dict:
+    return {
+        **record,
+        "hp": record["max_hp"],
+        "berries": 3,
+    }
+
+
+def build_gym_leader_team(catalog: list[dict], badge_key: str) -> list[dict]:
+    gym = GYM_DATA[badge_key]
+    by_name = {r["name"].lower(): r for r in catalog}
+    team = []
+    for poke_name in gym["roster"]:
+        rec = by_name.get(poke_name.lower())
+        if rec:
+            team.append(make_fighter(rec))
+    while len(team) < 6:
+        rec = random.choice(catalog)
+        team.append(make_fighter(rec))
+    return team[:6]
+
+
+def build_ash_candidates(catalog: list[dict], badge_key: str) -> list[dict]:
+    """Provides 6 Pokémon including strong counter-types for the chosen gym."""
+    gym = GYM_DATA[badge_key]
+    strong = set(gym["strong_types"])
+    counters = [r for r in catalog if any(t in strong for t in r["types"])]
+    others = [r for r in catalog if r not in counters]
+
+    picked = []
+    if counters:
+        picked.extend(random.sample(counters, min(3, len(counters))))
+    remaining_needed = 6 - len(picked)
+    pool = [r for r in (counters + others) if r not in picked]
+    picked.extend(random.sample(pool, min(remaining_needed, len(pool))))
+    random.shuffle(picked)
+    return [make_fighter(r) for r in picked[:6]]
+
+
+def next_alive_idx(team: list[dict], current_idx: int) -> int | None:
+    for offset in range(1, len(team) + 1):
+        idx = (current_idx + offset) % len(team)
+        if team[idx]["hp"] > 0:
+            return idx
+    return None
+
+
+def apply_attack(attacker: dict, defender: dict, move_idx: int) -> str:
+    move_name = attacker["moves"][move_idx]
+    base_dmg = random.randint(15, 25) if move_idx == 1 else random.randint(10, 20)
+
+    atk_type = attacker["types"][0]
+    mult = 1.0
+    eff_msg = ""
+    for def_type in defender["types"]:
+        if (atk_type, def_type) in SUPER_EFFECTIVE:
+            mult = 1.5
+            eff_msg = " Super effective!"
+            break
+
+    dmg = int(base_dmg * mult)
+    defender["hp"] = max(0, defender["hp"] - dmg)
+    return f"{attacker['name']} used {move_name} for {dmg} damage!{eff_msg}"
+
+
+def apply_eat(fighter: dict) -> str:
+    if fighter["berries"] <= 0:
+        return f"{fighter['name']} has no snacks left!"
+    fighter["berries"] -= 1
+    heal = 20
+    fighter["hp"] = min(fighter["max_hp"], fighter["hp"] + heal)
+    return f"{fighter['name']} ate a berry and got +{heal} HP!"
+
+
+def apply_silly_face(active_player: str, state: dict) -> str:
+    """Pure skip/distraction move: no damage and no HP restored."""
+    face = random.choice(SILLY_FACES)
+    me = state["ash_team"][state["ash_idx"]] if active_player == "Ash" else state["leader_team"][state["leader_idx"]]
+    return f"{face} {active_player} did a Silly Skip with {me['name']}! No damage, no heal — turn skipped!"
+
+
+def award_sequential_badge(badges_by_trainer: dict, badge_key: str) -> str:
+    earned = badges_by_trainer.setdefault("Ash", [])
+    label = f"{GYM_DATA[badge_key]['icon']} {badge_key}"
+    if label not in earned:
+        earned.append(label)
+    return label
