@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import random
 import requests
 
@@ -162,38 +163,55 @@ SILLY_FACES = ["🤪", "😜", "🙃", "😝", "🤡"]
 
 
 def fetch_pokemon_record(poke_id: int, display_name: str) -> dict:
-    url = f"https://pokeapi.co/api/v2/pokemon/{poke_id}"
-    data = requests.get(url, timeout=10).json()
-    types = [t["type"]["name"] for t in data["types"]]
-    sprite = (
-        data["sprites"]["other"]["official-artwork"]["front_default"]
-        or data["sprites"]["front_default"]
+    clean_name = display_name.replace("-", " ").title()
+    fallback_sprite = (
+        f"https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/{poke_id}.png"
     )
+    try:
+        url = f"https://pokeapi.co/api/v2/pokemon/{poke_id}"
+        data = requests.get(url, timeout=6).json()
+        types = [t["type"]["name"] for t in data["types"]]
+        sprite = (
+            data["sprites"]["other"]["official-artwork"]["front_default"]
+            or data["sprites"]["front_default"]
+            or fallback_sprite
+        )
+        known_moves = []
+        for item in data["moves"]:
+            mv = item["move"]["name"].replace("-", " ").title()
+            if mv not in known_moves:
+                known_moves.append(mv)
+            if len(known_moves) == 2:
+                break
+        while len(known_moves) < 2:
+            known_moves.append("Tackle")
 
-    known_moves = []
-    for item in data["moves"]:
-        mv = item["move"]["name"].replace("-", " ").title()
-        if mv not in known_moves:
-            known_moves.append(mv)
+        base_hp = next((s["base_stat"] for s in data["stats"] if s["stat"]["name"] == "hp"), 60)
+        max_hp = max(80, min(120, base_hp + 20))
 
-    if len(known_moves) == 0:
-        moves = ["Tackle", "Tackle"]
-    elif len(known_moves) == 1:
-        moves = [known_moves[0], "Tackle"]
-    else:
-        moves = [known_moves[0], known_moves[1]]
+        return {
+            "id": poke_id,
+            "name": clean_name,
+            "types": types,
+            "sprite": sprite,
+            "moves": known_moves[:2],
+            "max_hp": max_hp,
+        }
+    except Exception:
+        return {
+            "id": poke_id,
+            "name": clean_name,
+            "types": ["normal"],
+            "sprite": fallback_sprite,
+            "moves": ["Tackle", "Quick Attack"],
+            "max_hp": 90,
+        }
 
-    base_hp = next((s["base_stat"] for s in data["stats"] if s["stat"]["name"] == "hp"), 60)
-    max_hp = max(80, min(120, base_hp + 20))
 
-    return {
-        "id": poke_id,
-        "name": display_name.replace("-", " ").title(),
-        "types": types,
-        "sprite": sprite,
-        "moves": moves,
-        "max_hp": max_hp,
-    }
+def fetch_all_151_fast() -> list[dict]:
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        futures = [pool.submit(fetch_pokemon_record, p["id"], p["name"]) for p in ALL_151]
+        return [f.result() for f in futures]
 
 
 def make_fighter(record: dict) -> dict:
