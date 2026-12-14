@@ -1,18 +1,19 @@
-import random
 import streamlit as st
 from game_engine import (
     ALL_151,
-    TRAINERS,
+    BADGE_ORDER,
+    GYM_DATA,
     apply_attack,
     apply_eat,
     apply_silly_face,
     award_sequential_badge,
+    build_ash_candidates,
+    build_gym_leader_team,
     fetch_pokemon_record,
-    make_fighter,
     next_alive_idx,
 )
 
-st.set_page_config(page_title="Ash vs Gary Pokémon Battle", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="Ash's Kanto Gym Challenge", page_icon="⚡", layout="wide")
 
 
 @st.cache_data(show_spinner="Loading the 151 original Pokémon...")
@@ -20,48 +21,44 @@ def load_all_gen1() -> list[dict]:
     return [fetch_pokemon_record(p["id"], p["name"]) for p in ALL_151]
 
 
-def deal_random_6v6(catalog: list[dict]):
-    picked = random.sample(catalog, 12)
-    ash_team = [make_fighter(rec) for rec in picked[:6]]
-    gary_team = [make_fighter(rec) for rec in picked[6:]]
-    return ash_team, gary_team
-
-
 def init_state(catalog: list[dict]):
     if "badges" not in st.session_state:
-        st.session_state.badges = {"Ash": [], "Gary": []}
+        st.session_state.badges = {"Ash": []}
     if "game" not in st.session_state:
-        ash_team, gary_team = deal_random_6v6(catalog)
+        default_badge = BADGE_ORDER[0]
         st.session_state.game = {
-            "phase": "prep",  # "prep", "battle", "won"
-            "turn": "Ash",    # "Ash" or "Gary"
-            "ash_team": ash_team,
-            "gary_team": gary_team,
+            "phase": "select_badge",  # "select_badge", "pick_team", "battle", "won"
+            "badge_key": default_badge,
+            "turn": "Ash",
+            "ash_pool": build_ash_candidates(catalog, default_badge),
+            "ash_team": [],
+            "leader_team": build_gym_leader_team(catalog, default_badge),
             "ash_idx": 0,
-            "gary_idx": 0,
+            "leader_idx": 0,
             "winner": None,
-            "anim": None,     # None, "start", "ko", "win"
-            "banner": "Count 1 to 6! Random teams of 6 dealt for Ash and Gary.",
+            "anim": None,
+            "banner": "Pick a Kanto Badge to enter its Gym and choose Pokémon with strong types!",
         }
 
 
 def check_winner(game: dict) -> str | None:
     ash_cur = game["ash_team"][game["ash_idx"]]
-    gary_cur = game["gary_team"][game["gary_idx"]]
+    leader_cur = game["leader_team"][game["leader_idx"]]
+    leader_name = GYM_DATA[game["badge_key"]]["leader"]
     ko = False
 
-    if gary_cur["hp"] == 0:
-        nxt = next_alive_idx(game["gary_team"], game["gary_idx"])
+    if leader_cur["hp"] == 0:
+        nxt = next_alive_idx(game["leader_team"], game["leader_idx"])
         if nxt is None:
             return "Ash"
-        game["gary_idx"] = nxt
+        game["leader_idx"] = nxt
         ko = True
-        game["banner"] += f" {gary_cur['name']} fainted! Gary sends #{nxt + 1} {game['gary_team'][nxt]['name']}!"
+        game["banner"] += f" {leader_cur['name']} fainted! {leader_name} sends #{nxt + 1} {game['leader_team'][nxt]['name']}!"
 
     if ash_cur["hp"] == 0:
         nxt = next_alive_idx(game["ash_team"], game["ash_idx"])
         if nxt is None:
-            return "Gary"
+            return leader_name
         game["ash_idx"] = nxt
         ko = True
         game["banner"] += f" {ash_cur['name']} fainted! Ash sends #{nxt + 1} {game['ash_team'][nxt]['name']}!"
@@ -71,30 +68,38 @@ def check_winner(game: dict) -> str | None:
     return None
 
 
-def hp_bar_markup(fighter: dict) -> str:
+def simple_hp_line(fighter: dict) -> str:
     max_hp = max(1, fighter["max_hp"])
     hp = max(0, min(max_hp, fighter["hp"]))
     pct = int((hp / max_hp) * 100)
-    lit = round((hp / max_hp) * 10)
-    if hp > 0 and lit == 0:
-        lit = 1
     color = "#22c55e" if pct > 50 else ("#eab308" if pct > 25 else "#ef4444")
-    pips = "".join(
-        f'<span style="display:inline-block;width:8px;height:8px;border-radius:2px;margin:0 1px;'
-        f'background:{color if i < lit else "#cbd5e1"};"></span>'
-        for i in range(10)
-    )
     return (
-        f'<div style="margin-top:4px;">{pips}</div>'
-        f'<div style="background:#e2e8f0;height:8px;border-radius:6px;overflow:hidden;margin-top:3px;">'
+        f'<div style="background:#e2e8f0;height:9px;border-radius:6px;overflow:hidden;margin-top:4px;">'
         f'<div style="background:{color};width:{pct}%;height:100%;"></div></div>'
-        f'<div style="font-size:11px;font-weight:700;margin-top:2px;">HP {hp}/{max_hp} ({lit}/10)</div>'
+        f'<div style="font-size:11px;font-weight:700;margin-top:2px;">HP {hp}/{max_hp}</div>'
     )
 
 
-def render_active_matchup(ash_fighter: dict, gary_fighter: dict, turn_key: str, anim_cls: str):
+def render_gym_banner(badge_key: str):
+    gym = GYM_DATA[badge_key]
+    st.markdown(
+        f"""
+        <div style="background:{gym['bg']};border:2px solid {gym['border']};border-radius:12px;
+        padding:8px 12px;margin-bottom:8px;color:#0f172a;">
+            <div style="font-size:14px;font-weight:900;">{gym['icon']} {gym['gym_name']} — Leader: {gym['leader']}</div>
+            <div style="font-size:12px;font-weight:600;">{gym['advantage_hint']}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_active_matchup(ash_fighter: dict, leader_fighter: dict, leader_name: str, turn_key: str, anim_cls: str):
     ash_border = "3px solid #2563eb" if turn_key == "Ash" else "2px solid #93c5fd"
-    gary_border = "3px solid #dc2626" if turn_key == "Gary" else "2px solid #fca5a5"
+    leader_border = "3px solid #dc2626" if turn_key == leader_name else "2px solid #fca5a5"
+    ash_types = ", ".join(t.title() for t in ash_fighter["types"])
+    leader_types = ", ".join(t.title() for t in leader_fighter["types"])
+
     st.markdown(
         f"""
         <div style="display:flex;flex-direction:row;gap:8px;align-items:stretch;width:100%;margin-bottom:8px;">
@@ -102,21 +107,19 @@ def render_active_matchup(ash_fighter: dict, gary_fighter: dict, turn_key: str, 
                 <div style="font-size:11px;font-weight:700;color:#2563eb;">🧢 ASH</div>
                 <img src="{ash_fighter['sprite']}" style="width:74px;height:74px;object-fit:contain;display:block;margin:2px auto;">
                 <div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{ash_fighter['name']}</div>
-                <div style="font-size:10px;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                    {ash_fighter['moves'][0]} / {ash_fighter['moves'][1]}
-                </div>
-                {hp_bar_markup(ash_fighter)}
+                <div style="font-size:10px;color:#334155;font-weight:700;">Type: {ash_types}</div>
+                <div style="font-size:10px;color:#475569;">{ash_fighter['moves'][0]} / {ash_fighter['moves'][1]}</div>
+                {simple_hp_line(ash_fighter)}
                 <div style="font-size:11px;margin-top:2px;">🍓 {ash_fighter['berries']}</div>
             </div>
-            <div class="{anim_cls}" style="flex:1;min-width:0;border:{gary_border};border-radius:12px;padding:8px;background:#ffffff;color:#0f172a;text-align:center;">
-                <div style="font-size:11px;font-weight:700;color:#dc2626;">😎 GARY</div>
-                <img src="{gary_fighter['sprite']}" style="width:74px;height:74px;object-fit:contain;display:block;margin:2px auto;">
-                <div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{gary_fighter['name']}</div>
-                <div style="font-size:10px;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                    {gary_fighter['moves'][0]} / {gary_fighter['moves'][1]}
-                </div>
-                {hp_bar_markup(gary_fighter)}
-                <div style="font-size:11px;margin-top:2px;">🍓 {gary_fighter['berries']}</div>
+            <div class="{anim_cls}" style="flex:1;min-width:0;border:{leader_border};border-radius:12px;padding:8px;background:#ffffff;color:#0f172a;text-align:center;">
+                <div style="font-size:11px;font-weight:700;color:#dc2626;">🏅 {leader_name.upper()}</div>
+                <img src="{leader_fighter['sprite']}" style="width:74px;height:74px;object-fit:contain;display:block;margin:2px auto;">
+                <div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{leader_fighter['name']}</div>
+                <div style="font-size:10px;color:#334155;font-weight:700;">Type: {leader_types}</div>
+                <div style="font-size:10px;color:#475569;">{leader_fighter['moves'][0]} / {leader_fighter['moves'][1]}</div>
+                {simple_hp_line(leader_fighter)}
+                <div style="font-size:11px;margin-top:2px;">🍓 {leader_fighter['berries']}</div>
             </div>
         </div>
         """,
@@ -124,11 +127,10 @@ def render_active_matchup(ash_fighter: dict, gary_fighter: dict, turn_key: str, 
     )
 
 
-def render_team_row(player_key: str, team: list[dict], active_idx: int, is_turn: bool):
-    info = TRAINERS[player_key]
+def render_team_row(label: str, team: list[dict], active_idx: int, is_turn: bool):
     alive = sum(1 for m in team if m["hp"] > 0)
     turn_label = " • ACTIVE TURN" if is_turn else ""
-    st.markdown(f"**{info['badge']} {info['label']}'s Team ({alive}/6){turn_label}**")
+    st.markdown(f"**{label} ({alive}/6){turn_label}**")
 
     cols = st.columns(6, gap="small")
     for i, m in enumerate(team):
@@ -179,8 +181,7 @@ def main():
     )
 
     ash_badges = " ".join(st.session_state.badges["Ash"]) or "0/8"
-    gary_badges = " ".join(st.session_state.badges["Gary"]) or "0/8"
-    st.caption(f"🧢 Ash Badges: {ash_badges}  |  😎 Gary Badges: {gary_badges}")
+    st.caption(f"🧢 Ash Badges: {ash_badges}")
 
     anim_mode = game.get("anim")
     anim_cls = ""
@@ -193,134 +194,163 @@ def main():
         st.balloons()
     game["anim"] = None
 
+    badge_key = game["badge_key"]
+    gym = GYM_DATA[badge_key]
+    leader_name = gym["leader"]
+
+    render_gym_banner(badge_key)
     st.info(f"💬 {game['banner']}")
 
-    ash_fighter = game["ash_team"][game["ash_idx"]]
-    gary_fighter = game["gary_team"][game["gary_idx"]]
+    if game["phase"] == "select_badge":
+        chosen_badge = st.selectbox(
+            "Choose a Kanto Badge to challenge:",
+            BADGE_ORDER,
+            index=BADGE_ORDER.index(badge_key),
+            format_func=lambda k: f"{GYM_DATA[k]['icon']} {k} Badge — {GYM_DATA[k]['leader']} ({GYM_DATA[k]['gym_type'].title()} Gym)",
+        )
+        if st.button("🏅 Select Badge & Pick Ash's Team", type="primary", use_container_width=True):
+            game["badge_key"] = chosen_badge
+            game["leader_team"] = build_gym_leader_team(catalog, chosen_badge)
+            game["ash_pool"] = build_ash_candidates(catalog, chosen_badge)
+            game["ash_team"] = []
+            game["ash_idx"] = 0
+            game["leader_idx"] = 0
+            game["phase"] = "pick_team"
+            game["banner"] = (
+                f"Entered {GYM_DATA[chosen_badge]['gym_name']}! "
+                f"Pick Pokémon for Ash with strong types: {GYM_DATA[chosen_badge]['advantage_hint']}"
+            )
+            st.rerun()
 
-    render_active_matchup(
-        ash_fighter,
-        gary_fighter,
-        game["turn"] if game["phase"] == "battle" else "",
-        anim_cls,
-    )
-
-    if game["phase"] == "prep":
-        c1, c2, c3 = st.columns([2, 2, 2])
+    elif game["phase"] == "pick_team":
+        st.markdown(f"**Pick up to 6 Pokémon for Ash to beat {leader_name} ({gym['advantage_hint']})**")
+        pool = game["ash_pool"]
+        labels = [
+            f"{m['name']} [{', '.join(t.title() for t in m['types'])}]"
+            for m in pool
+        ]
+        selected_labels = st.multiselect(
+            "Choose Ash's team (1–6 Pokémon):",
+            options=labels,
+            default=labels[: min(3, len(labels))],
+            max_selections=6,
+        )
+        c1, c2 = st.columns(2)
         with c1:
-            game["ash_idx"] = st.selectbox(
-                "Ash picks from 6:",
-                range(6),
-                index=game["ash_idx"],
-                format_func=lambda i: f"{i+1}. {game['ash_team'][i]['name']}",
-            )
+            if st.button("🔀 Shuffle Choices", use_container_width=True):
+                game["ash_pool"] = build_ash_candidates(catalog, badge_key)
+                st.rerun()
         with c2:
-            game["gary_idx"] = st.selectbox(
-                "Gary picks from 6:",
-                range(6),
-                index=game["gary_idx"],
-                format_func=lambda i: f"{i+1}. {game['gary_team'][i]['name']}",
-            )
-        with c3:
-            if st.button("🔁 Swap Selected Pokémon", use_container_width=True):
-                a_i, g_i = game["ash_idx"], game["gary_idx"]
-                a_name, g_name = game["ash_team"][a_i]["name"], game["gary_team"][g_i]["name"]
-                a_rec = next(r for r in catalog if r["name"].replace("-", " ").title() == a_name)
-                g_rec = next(r for r in catalog if r["name"].replace("-", " ").title() == g_name)
-                game["ash_team"][a_i] = make_fighter(g_rec)
-                game["gary_team"][g_i] = make_fighter(a_rec)
-                game["banner"] = f"Swapped {a_name} and {g_name} between Ash and Gary!"
-                st.rerun()
-            if st.button("🎲 New Random 6v6", use_container_width=True):
-                ash_team, gary_team = deal_random_6v6(catalog)
-                game["ash_team"], game["gary_team"] = ash_team, gary_team
-                game["ash_idx"], game["gary_idx"] = 0, 0
-                game["banner"] = "Dealt 6 new random Pokémon to Ash and Gary!"
-                st.rerun()
-            if st.button("⚔️ Start Battle", type="primary", use_container_width=True):
-                game["phase"] = "battle"
+            if st.button("⚔️ Start Gym Battle", type="primary", use_container_width=True):
+                chosen_team = []
+                for lbl in selected_labels:
+                    idx = labels.index(lbl)
+                    chosen_team.append(dict(pool[idx]))
+                if not chosen_team:
+                    chosen_team = [dict(pool[0])]
+                while len(chosen_team) < 6:
+                    chosen_team.append(dict(pool[len(chosen_team) % len(pool)]))
+                game["ash_team"] = chosen_team[:6]
+                game["ash_idx"] = 0
+                game["leader_idx"] = 0
                 game["turn"] = "Ash"
+                game["winner"] = None
+                game["phase"] = "battle"
                 game["anim"] = "start"
-                game["banner"] = f"Battle on! {game['ash_team'][game['ash_idx']]['name']} is ready for Ash!"
+                game["banner"] = f"Gym Battle starts! Ash sends {game['ash_team'][0]['name']} vs {leader_name}'s {game['leader_team'][0]['name']}!"
                 st.rerun()
+
+        render_team_row(f"{gym['leader_badge']} {leader_name}'s Gym Team", game["leader_team"], 0, False)
+
     elif game["phase"] == "battle":
-        active_key = game["turn"]
-        defender_key = "Gary" if active_key == "Ash" else "Ash"
-        attacker = ash_fighter if active_key == "Ash" else gary_fighter
-        defender = gary_fighter if active_key == "Ash" else ash_fighter
-        active_team = game["ash_team"] if active_key == "Ash" else game["gary_team"]
-        idx_field = "ash_idx" if active_key == "Ash" else "gary_idx"
+        ash_fighter = game["ash_team"][game["ash_idx"]]
+        leader_fighter = game["leader_team"][game["leader_idx"]]
+        render_active_matchup(ash_fighter, leader_fighter, leader_name, game["turn"], anim_cls)
 
-        st.markdown(f"**{TRAINERS[active_key]['badge']} {active_key}'s Turn ({attacker['name']})**")
+        turn = game["turn"]
+        opp_turn = leader_name if turn == "Ash" else "Ash"
+        atk = ash_fighter if turn == "Ash" else leader_fighter
+        dfn = leader_fighter if turn == "Ash" else ash_fighter
+        team = game["ash_team"] if turn == "Ash" else game["leader_team"]
+        idx_key = "ash_idx" if turn == "Ash" else "leader_idx"
 
+        st.markdown(f"**{turn}'s Turn ({atk['name']})**")
         b1, b2, b3, b4 = st.columns(4)
-
         with b1:
             st.markdown('<span class="btn-blue"></span>', unsafe_allow_html=True)
-            blue_clicked = st.button(f"🔵 {attacker['moves'][0]}", key="btn_blue_move", use_container_width=True)
+            blue_clicked = st.button(f"🔵 {atk['moves'][0]}", key="btn_blue_move", use_container_width=True)
         with b2:
             st.markdown('<span class="btn-red"></span>', unsafe_allow_html=True)
-            red_clicked = st.button(f"🔴 {attacker['moves'][1]}", key="btn_red_move", use_container_width=True)
+            red_clicked = st.button(f"🔴 {atk['moves'][1]}", key="btn_red_move", use_container_width=True)
         with b3:
             st.markdown('<span class="btn-green"></span>', unsafe_allow_html=True)
-            green_clicked = st.button(f"🟢 Eat Berry ({attacker['berries']})", key="btn_green_eat", use_container_width=True)
+            green_clicked = st.button(f"🟢 Eat Berry ({atk['berries']})", key="btn_green_eat", use_container_width=True)
         with b4:
             st.markdown('<span class="btn-yellow"></span>', unsafe_allow_html=True)
             yellow_clicked = st.button("🟡 🤪", key="btn_yellow_silly", use_container_width=True)
 
         action_taken = False
         if blue_clicked:
-            game["banner"] = apply_attack(attacker, defender, 0)
+            game["banner"] = apply_attack(atk, dfn, 0)
             action_taken = True
         elif red_clicked:
-            game["banner"] = apply_attack(attacker, defender, 1)
+            game["banner"] = apply_attack(atk, dfn, 1)
             action_taken = True
         elif green_clicked:
-            game["banner"] = apply_eat(attacker)
+            game["banner"] = apply_eat(atk)
             action_taken = True
         elif yellow_clicked:
-            game["banner"] = apply_silly_face(active_key, game)
+            game["banner"] = apply_silly_face(turn, game)
             action_taken = True
 
         if action_taken:
             winner = check_winner(game)
-            if winner:
-                badge = award_sequential_badge(st.session_state.badges, winner)
-                game["winner"] = winner
+            if winner == "Ash":
+                earned_badge = award_sequential_badge(st.session_state.badges, badge_key)
+                game["winner"] = "Ash"
                 game["phase"] = "won"
                 game["anim"] = "win"
-                game["banner"] = f"🏆🎉 {winner} wins and earns the {badge} Badge!"
+                game["banner"] = f"🏆🎉 Ash defeated {leader_name} and earned the {earned_badge} Badge!"
+            elif winner == leader_name:
+                game["winner"] = leader_name
+                game["phase"] = "won"
+                game["anim"] = "win"
+                game["banner"] = f"💪 {leader_name} won this Gym match! Pick strong types and try again!"
             else:
-                game["turn"] = defender_key
+                game["turn"] = opp_turn
             st.rerun()
 
         s1, s2, s3 = st.columns([3, 1, 1])
-        alive_options = [i for i, m in enumerate(active_team) if m["hp"] > 0]
+        alive_options = [i for i, m in enumerate(team) if m["hp"] > 0]
         with s1:
             chosen_switch = st.selectbox(
-                f"Pick from {active_key}'s 6 Pokémon:",
+                f"Pick from {turn}'s 6 Pokémon:",
                 alive_options,
-                index=alive_options.index(game[idx_field]) if game[idx_field] in alive_options else 0,
-                format_func=lambda i: f"{i+1}. {active_team[i]['name']} ({active_team[i]['hp']} HP)",
+                index=alive_options.index(game[idx_key]) if game[idx_key] in alive_options else 0,
+                format_func=lambda i: f"{i+1}. {team[i]['name']} ({team[i]['hp']} HP)",
             )
         with s2:
             if st.button("🔄 Switch", use_container_width=True):
-                if chosen_switch != game[idx_field]:
-                    game[idx_field] = chosen_switch
-                    game["banner"] = f"{active_key} sent out {active_team[chosen_switch]['name']}!"
-                    game["turn"] = defender_key
+                if chosen_switch != game[idx_key]:
+                    game[idx_key] = chosen_switch
+                    game["banner"] = f"{turn} sent out {team[chosen_switch]['name']}!"
+                    game["turn"] = opp_turn
                     st.rerun()
         with s3:
-            if st.button("🎲 New Game", use_container_width=True):
+            if st.button("🏅 Change Badge", use_container_width=True):
                 del st.session_state.game
                 st.rerun()
-    else:
-        if st.button("🎲 Play Next Battle", type="primary", use_container_width=True):
+
+        render_team_row("🧢 Ash's Team", game["ash_team"], game["ash_idx"], game["turn"] == "Ash")
+        render_team_row(f"{gym['leader_badge']} {leader_name}'s Team", game["leader_team"], game["leader_idx"], game["turn"] == leader_name)
+
+    else:  # won
+        ash_fighter = game["ash_team"][game["ash_idx"]]
+        leader_fighter = game["leader_team"][game["leader_idx"]]
+        render_active_matchup(ash_fighter, leader_fighter, leader_name, "", anim_cls)
+        if st.button("🏅 Choose Next Gym Badge", type="primary", use_container_width=True):
             del st.session_state.game
             st.rerun()
-
-    render_team_row("Ash", game["ash_team"], game["ash_idx"], game["phase"] == "battle" and game["turn"] == "Ash")
-    render_team_row("Gary", game["gary_team"], game["gary_idx"], game["phase"] == "battle" and game["turn"] == "Gary")
 
 
 if __name__ == "__main__":
