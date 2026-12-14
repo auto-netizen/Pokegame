@@ -41,7 +41,6 @@ TRAINERS = {
     "Gary": {"label": "Gary", "badge": "😎", "color": "#dc2626"},
 }
 
-# Original Kanto Gym Badges in sequential cartoon order
 KANTO_BADGES = [
     "🪨 Boulder",
     "💧 Cascade",
@@ -71,7 +70,7 @@ SUPER_EFFECTIVE = {
 SILLY_FACES = ["🤪", "😜", "🙃", "😝", "🤡"]
 
 
-def fetch_pokemon(poke_id: int, display_name: str) -> dict:
+def fetch_pokemon_record(poke_id: int, display_name: str) -> dict:
     url = f"https://pokeapi.co/api/v2/pokemon/{poke_id}"
     data = requests.get(url, timeout=10).json()
     types = [t["type"]["name"] for t in data["types"]]
@@ -79,18 +78,23 @@ def fetch_pokemon(poke_id: int, display_name: str) -> dict:
         data["sprites"]["other"]["official-artwork"]["front_default"]
         or data["sprites"]["front_default"]
     )
-    moves = []
+
+    known_moves = []
     for item in data["moves"]:
         mv = item["move"]["name"].replace("-", " ").title()
-        if mv not in moves:
-            moves.append(mv)
-        if len(moves) == 2:
-            break
-    while len(moves) < 2:
-        moves.append("Tackle")
+        if mv not in known_moves:
+            known_moves.append(mv)
+
+    if len(known_moves) == 0:
+        moves = ["Tackle", "Tackle"]
+    elif len(known_moves) == 1:
+        moves = [known_moves[0], "Tackle"]
+    else:
+        moves = [known_moves[0], known_moves[1]]
 
     base_hp = next((s["base_stat"] for s in data["stats"] if s["stat"]["name"] == "hp"), 60)
     max_hp = max(80, min(120, base_hp + 20))
+
     return {
         "id": poke_id,
         "name": display_name.replace("-", " ").title(),
@@ -98,106 +102,66 @@ def fetch_pokemon(poke_id: int, display_name: str) -> dict:
         "sprite": sprite,
         "moves": moves,
         "max_hp": max_hp,
-        "hp": max_hp,
+    }
+
+
+def make_fighter(record: dict) -> dict:
+    return {
+        **record,
+        "hp": record["max_hp"],
         "berries": 3,
     }
 
 
-def deal_teams(catalog: list[dict]) -> tuple[list[dict], list[dict]]:
-    picked = random.sample(catalog, 12)
-    ash = [{**rec, "hp": rec["max_hp"], "berries": 3} for rec in picked[:6]]
-    gary = [{**rec, "hp": rec["max_hp"], "berries": 3} for rec in picked[6:]]
-    return ash, gary
-
-
-def build_state(catalog: list[dict], existing_badges: dict | None = None) -> dict:
-    ash, gary = deal_teams(catalog)
-    badges = existing_badges if isinstance(existing_badges, dict) else {"Ash": [], "Gary": []}
-    return {
-        "phase": "prep",  # "prep", "battle", "victory"
-        "turn": "Ash",
-        "ash": ash,
-        "gary": gary,
-        "ash_i": 0,
-        "gary_i": 0,
-        "winner": None,
-        "anim_mode": None,  # None, "start", "ko", "win"
-        "badges": {
-            "Ash": list(badges.get("Ash", [])),
-            "Gary": list(badges.get("Gary", [])),
-        },
-        "msg": "Count 1 to 6! Both trainers have 6 Pokémon ready.",
-    }
-
-
-def next_alive(team: list[dict], cur_i: int) -> int | None:
-    for step in range(1, len(team) + 1):
-        idx = (cur_i + step) % len(team)
+def next_alive_idx(team: list[dict], current_idx: int) -> int | None:
+    for offset in range(1, len(team) + 1):
+        idx = (current_idx + offset) % len(team)
         if team[idx]["hp"] > 0:
             return idx
     return None
 
 
-def do_attack(atk: dict, dfn: dict, move_i: int) -> tuple[str, int]:
-    move = atk["moves"][move_i]
-    dmg = random.randint(15, 25) if move_i == 1 else random.randint(10, 20)
-    eff = ""
-    for dt in dfn["types"]:
-        if (atk["types"][0], dt) in SUPER_EFFECTIVE:
-            dmg = int(dmg * 1.5)
-            eff = " Super!"
+def apply_attack(attacker: dict, defender: dict, move_idx: int) -> str:
+    move_name = attacker["moves"][move_idx]
+    base_dmg = random.randint(15, 25) if move_idx == 1 else random.randint(10, 20)
+
+    atk_type = attacker["types"][0]
+    mult = 1.0
+    eff_msg = ""
+    for def_type in defender["types"]:
+        if (atk_type, def_type) in SUPER_EFFECTIVE:
+            mult = 1.5
+            eff_msg = " Super effective!"
             break
-    dfn["hp"] = max(0, dfn["hp"] - dmg)
-    return f"{atk['name']} used {move}: -{dmg} HP!{eff}", dmg
+
+    dmg = int(base_dmg * mult)
+    defender["hp"] = max(0, defender["hp"] - dmg)
+    return f"{attacker['name']} used {move_name} for {dmg} damage!{eff_msg}"
 
 
-def do_eat(fighter: dict) -> str:
+def apply_eat(fighter: dict) -> str:
     if fighter["berries"] <= 0:
-        return f"{fighter['name']} has 0 berries left!"
+        return f"{fighter['name']} has no snacks left!"
     fighter["berries"] -= 1
     heal = 20
     fighter["hp"] = min(fighter["max_hp"], fighter["hp"] + heal)
-    return f"{fighter['name']} ate 1 berry: +{heal} HP! ({fighter['berries']} left)"
+    return f"{fighter['name']} ate a berry and got +{heal} HP!"
 
 
-def do_silly_face(player: str, game: dict) -> str:
-    """Skip/silly move: no damage dealt to anyone; skips turn with a fun face & cheer."""
+def apply_silly_face(active_player: str, state: dict) -> str:
+    """Skip turn move with a silly face and no damage dealt."""
     face = random.choice(SILLY_FACES)
-    me = game["ash"][game["ash_i"]] if player == "Ash" else game["gary"][game["gary_i"]]
+    me = state["ash_team"][state["ash_idx"]] if active_player == "Ash" else state["gary_team"][state["gary_idx"]]
     me["hp"] = min(me["max_hp"], me["hp"] + 10)
-    return f"{face} {player} did a Silly Skip! No hit — {me['name']} got +10 HP & turn passed!"
+    return f"{face} {active_player} did a silly skip! No damage — {me['name']} got +10 HP!"
 
 
-def next_sequential_badge(earned_list: list[str]) -> str:
-    """Awards the next Kanto badge in order (1..8), cycling if all 8 are earned."""
-    for badge in KANTO_BADGES:
-        if badge not in earned_list:
-            return badge
-    idx = len(earned_list) % len(KANTO_BADGES)
-    return KANTO_BADGES[idx]
-
-
-def award_badge(game: dict, winner: str) -> str:
-    earned_list = game["badges"][winner]
-    chosen = next_sequential_badge(earned_list)
-    earned_list.append(chosen)
-    return chosen
-
-
-def encode_badge_code(badges: dict) -> str:
-    """Compact save code like A0G0 or A2G1 so badges can be restored if the app sleeps."""
-    a_count = len(badges.get("Ash", []))
-    g_count = len(badges.get("Gary", []))
-    return f"A{a_count}G{g_count}"
-
-
-def decode_badge_code(code: str) -> dict | None:
-    clean = (code or "").strip().upper()
-    if len(clean) == 4 and clean[0] == "A" and clean[2] == "G" and clean[1].isdigit() and clean[3].isdigit():
-        a_n = max(0, min(8, int(clean[1])))
-        g_n = max(0, min(8, int(clean[3])))
-        return {
-            "Ash": KANTO_BADGES[:a_n],
-            "Gary": KANTO_BADGES[:g_n],
-        }
-    return None
+def award_sequential_badge(badges_by_trainer: dict, winner: str) -> str:
+    earned = badges_by_trainer.setdefault(winner, [])
+    for b in KANTO_BADGES:
+        if b not in earned:
+            earned.append(b)
+            return b
+    next_b = KANTO_BADGES[len(earned) % len(KANTO_BADGES)]
+    earned.append(next_b)
+    return next_b
