@@ -37,11 +37,25 @@ ALL_151 = [
     )
 ]
 
-POKEMON_TYPES = [
-    "normal", "fire", "water", "electric", "grass", "ice",
-    "fighting", "poison", "ground", "flying", "psychic", "bug",
-    "rock", "ghost", "dragon",
-]
+TYPE_LABELS = {
+    "normal": "⚪ Normal",
+    "fire": "🔥 Fire",
+    "water": "💧 Water",
+    "electric": "⚡ Electric",
+    "grass": "🌿 Grass",
+    "ice": "❄️ Ice",
+    "fighting": "🥊 Fighting",
+    "poison": "☠️ Poison",
+    "ground": "🏜️ Ground",
+    "flying": "🕊️ Flying",
+    "psychic": "🔮 Psychic",
+    "bug": "🐛 Bug",
+    "rock": "🪨 Rock",
+    "ghost": "👻 Ghost",
+    "dragon": "🐉 Dragon",
+}
+
+POKEMON_TYPES = list(TYPE_LABELS.keys())
 
 GYM_DATA = {
     "Boulder": {
@@ -52,7 +66,7 @@ GYM_DATA = {
         "gym_name": "Pewter City Rock Gym",
         "bg": "#e7e5e4",
         "border": "#78716c",
-        "advantage_hint": "Pick Water or Grass types to beat Brock's Rock Pokémon!",
+        "advantage_hint": "Try 💧 Water or 🌿 Grass types to beat Brock's Rock Pokémon!",
         "strong_types": ["water", "grass"],
         "roster": ["Geodude", "Onix"],
     },
@@ -64,7 +78,7 @@ GYM_DATA = {
         "gym_name": "Cerulean City Water Gym",
         "bg": "#e0f2fe",
         "border": "#0284c7",
-        "advantage_hint": "Pick Electric or Grass types to beat Misty's Water Pokémon!",
+        "advantage_hint": "Try ⚡ Electric or 🌿 Grass types to beat Misty's Water Pokémon!",
         "strong_types": ["electric", "grass"],
         "roster": ["Staryu", "Starmie", "Goldeen", "Psyduck"],
     },
@@ -76,7 +90,7 @@ GYM_DATA = {
         "gym_name": "Vermilion City Electric Gym",
         "bg": "#fef9c3",
         "border": "#ca8a04",
-        "advantage_hint": "Pick Ground types to beat Lt. Surge's Electric Pokémon!",
+        "advantage_hint": "Try 🏜️ Ground types to beat Lt. Surge's Electric Pokémon!",
         "strong_types": ["ground"],
         "roster": ["Voltorb", "Raichu"],
     },
@@ -88,7 +102,7 @@ GYM_DATA = {
         "gym_name": "Celadon City Grass Gym",
         "bg": "#dcfce7",
         "border": "#16a34a",
-        "advantage_hint": "Pick Fire, Flying, Ice, or Bug types to beat Erika's Grass Pokémon!",
+        "advantage_hint": "Try 🔥 Fire, 🕊️ Flying, ❄️ Ice, or 🐛 Bug types to beat Erika's Grass Pokémon!",
         "strong_types": ["fire", "flying", "ice", "bug"],
         "roster": ["Tangela", "Weepinbell", "Gloom", "Vileplume"],
     },
@@ -100,7 +114,7 @@ GYM_DATA = {
         "gym_name": "Fuchsia City Poison Gym",
         "bg": "#f3e8ff",
         "border": "#9333ea",
-        "advantage_hint": "Pick Ground or Psychic types to beat Koga's Poison Pokémon!",
+        "advantage_hint": "Try 🏜️ Ground or 🔮 Psychic types to beat Koga's Poison Pokémon!",
         "strong_types": ["ground", "psychic"],
         "roster": ["Venonat", "Golbat", "Weezing"],
     },
@@ -112,7 +126,7 @@ GYM_DATA = {
         "gym_name": "Saffron City Psychic Gym",
         "bg": "#fce7f3",
         "border": "#db2777",
-        "advantage_hint": "Pick Bug or Ghost types to beat Sabrina's Psychic Pokémon!",
+        "advantage_hint": "Try 🐛 Bug or 👻 Ghost types to beat Sabrina's Psychic Pokémon!",
         "strong_types": ["bug", "ghost"],
         "roster": ["Abra", "Kadabra", "Alakazam", "Mr-mime"],
     },
@@ -124,7 +138,7 @@ GYM_DATA = {
         "gym_name": "Cinnabar Island Fire Gym",
         "bg": "#ffedd5",
         "border": "#ea580c",
-        "advantage_hint": "Pick Water, Ground, or Rock types to beat Blaine's Fire Pokémon!",
+        "advantage_hint": "Try 💧 Water, 🏜️ Ground, or 🪨 Rock types to beat Blaine's Fire Pokémon!",
         "strong_types": ["water", "ground", "rock"],
         "roster": ["Ninetales", "Rapidash", "Magmar"],
     },
@@ -136,7 +150,7 @@ GYM_DATA = {
         "gym_name": "Viridian City Ground Gym",
         "bg": "#fef3c7",
         "border": "#b45309",
-        "advantage_hint": "Pick Water, Grass, or Ice types to beat Giovanni's Ground Pokémon!",
+        "advantage_hint": "Try 💧 Water, 🌿 Grass, or ❄️ Ice types to beat Giovanni's Ground Pokémon!",
         "strong_types": ["water", "grass", "ice"],
         "roster": ["Rhyhorn", "Rhydon", "Dugtrio", "Nidoking"],
     },
@@ -160,6 +174,10 @@ SUPER_EFFECTIVE = {
 }
 
 SILLY_FACES = ["🤪", "😜", "🙃", "😝", "🤡"]
+
+
+def format_type_label(poke_type: str) -> str:
+    return TYPE_LABELS.get(poke_type.lower(), f"✨ {poke_type.title()}")
 
 
 def fetch_pokemon_record(poke_id: int, display_name: str) -> dict:
@@ -223,28 +241,22 @@ def make_fighter(record: dict) -> dict:
 
 
 def pick_random_pokemon_by_type(
-    catalog: list[dict], poke_type: str, exclude_ids: set[int] | None = None
+    catalog: list[dict],
+    poke_type: str,
+    exclude_ids: set[int] | None = None,
+    current_id: int | None = None,
 ) -> dict:
-    exclude = exclude_ids or set()
-    matching = [r for r in catalog if poke_type.lower() in r["types"] and r["id"] not in exclude]
-    if not matching:
-        matching = [r for r in catalog if poke_type.lower() in r["types"]]
+    exclude = set(exclude_ids or set())
+    matching = [r for r in catalog if poke_type.lower() in r["types"]]
     if not matching:
         matching = catalog
-    return make_fighter(random.choice(matching))
 
-
-def build_starter_ash_team(catalog: list[dict], badge_key: str) -> list[dict]:
-    gym = GYM_DATA[badge_key]
-    preferred_types = gym["strong_types"]
-    team = []
-    used_ids: set[int] = set()
-    for i in range(6):
-        t = preferred_types[i % len(preferred_types)]
-        fighter = pick_random_pokemon_by_type(catalog, t, used_ids)
-        used_ids.add(fighter["id"])
-        team.append(fighter)
-    return team
+    candidates = [r for r in matching if r["id"] not in exclude and r["id"] != current_id]
+    if not candidates:
+        candidates = [r for r in matching if r["id"] != current_id]
+    if not candidates:
+        candidates = matching
+    return make_fighter(random.choice(candidates))
 
 
 def build_gym_leader_team(catalog: list[dict], badge_key: str) -> list[dict]:
