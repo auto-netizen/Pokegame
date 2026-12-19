@@ -1,5 +1,4 @@
 import streamlit as st
-import streamlit.components.v1 as components
 from game_engine import (
     BADGE_ORDER,
     GYM_DATA,
@@ -43,27 +42,25 @@ def init_state(catalog: list[dict]):
         }
 
 
-def prevent_selectbox_keypad():
-    """Best-effort hint to keep mobile keyboards closed on Streamlit selectboxes."""
-    components.html(
-        """
-        <script>
-        (function() {
-            const doc = window.parent ? window.parent.document : document;
-            const lockInputs = () => {
-                doc.querySelectorAll('[data-baseweb="select"] input').forEach((inp) => {
-                    inp.setAttribute("inputmode", "none");
-                    inp.setAttribute("readonly", "readonly");
-                });
-            };
-            lockInputs();
-            const obs = new MutationObserver(lockInputs);
-            obs.observe(doc.body, { childList: true, subtree: true });
-            setTimeout(() => obs.disconnect(), 8000);
-        })();
-        </script>
-        """,
-        height=0,
+def type_picker_pills(label: str, default_type: str, key: str) -> str:
+    options = POKEMON_TYPES
+    safe_default = default_type if default_type in options else options[0]
+    if hasattr(st, "pills"):
+        picked = st.pills(
+            label,
+            options=options,
+            default=safe_default,
+            format_func=format_type_label,
+            key=key,
+        )
+        return picked if picked in options else safe_default
+    return st.radio(
+        label,
+        options=options,
+        index=options.index(safe_default),
+        format_func=format_type_label,
+        horizontal=True,
+        key=f"{key}_radio",
     )
 
 
@@ -263,7 +260,6 @@ def main():
     st.info(f"💬 {game['banner']}")
 
     if game["phase"] == "select_badge":
-        prevent_selectbox_keypad()
         chosen_badge = st.selectbox(
             "Choose a Kanto Badge to challenge:",
             BADGE_ORDER,
@@ -280,12 +276,11 @@ def main():
             game["phase"] = "pick_team"
             game["banner"] = (
                 f"Welcome to {GYM_DATA[chosen_badge]['gym_name']}! "
-                f"Pick a type for Slot 1 of 6 and hit Confirm."
+                f"Tap a type pill for Slot 1 of 6 and hit Confirm."
             )
             st.rerun()
 
     elif game["phase"] == "pick_team":
-        prevent_selectbox_keypad()
         picked_count = len(game["ash_team"])
         active_slot = min(picked_count, 5) if picked_count < 6 else game["draft_slot"]
 
@@ -294,12 +289,10 @@ def main():
         if picked_count < 6:
             st.markdown(f"**Picking Slot {picked_count + 1} of 6** — {gym['advantage_hint']}")
             default_type = gym["strong_types"][picked_count % len(gym["strong_types"])]
-            chosen_type = st.selectbox(
+            chosen_type = type_picker_pills(
                 f"Type for Slot {picked_count + 1}:",
-                POKEMON_TYPES,
-                index=POKEMON_TYPES.index(default_type) if default_type in POKEMON_TYPES else 0,
-                format_func=format_type_label,
-                key=f"draft_type_{picked_count}",
+                default_type,
+                key=f"draft_pills_{picked_count}",
             )
             c_ok, c_clear = st.columns([3, 1])
             with c_ok:
@@ -321,7 +314,7 @@ def main():
                     game["draft_slot"] = new_count
                     game["banner"] = (
                         f"Slot {picked_count + 1} got {poke['name']} ({format_type_label(chosen_type)})! "
-                        f"Pick a type for Slot {new_count + 1} of 6."
+                        f"Tap a type pill for Slot {new_count + 1} of 6."
                     )
                 else:
                     game["draft_slot"] = 0
@@ -334,29 +327,26 @@ def main():
             if clear_clicked:
                 game["ash_team"] = []
                 game["draft_slot"] = 0
-                game["banner"] = "Cleared team! Pick a type for Slot 1 of 6."
+                game["banner"] = "Cleared team! Tap a type pill for Slot 1 of 6."
                 st.rerun()
         else:
-            st.markdown("**All 6 slots filled! Pick a slot & type to reselect, or start the Gym Battle:**")
-            c_slot, c_type = st.columns(2)
-            with c_slot:
-                reroll_slot = st.selectbox(
-                    "Slot to reselect:",
-                    range(6),
-                    index=game["draft_slot"],
-                    format_func=lambda i: f"Slot {i+1}: {game['ash_team'][i]['name']}",
-                    key="reroll_slot_select",
-                )
-                game["draft_slot"] = reroll_slot
-            with c_type:
-                cur_type = game["ash_team"][reroll_slot]["types"][0]
-                reroll_type = st.selectbox(
-                    "New type:",
-                    POKEMON_TYPES,
-                    index=POKEMON_TYPES.index(cur_type) if cur_type in POKEMON_TYPES else 0,
-                    format_func=format_type_label,
-                    key="reroll_type_select",
-                )
+            st.markdown("**All 6 slots filled! Tap a slot to reselect, or start the Gym Battle:**")
+            slot_cols = st.columns(6, gap="small")
+            for i in range(6):
+                with slot_cols[i]:
+                    mark = "👉 " if i == game["draft_slot"] else ""
+                    if st.button(f"{mark}#{i+1}", key=f"reroll_slot_{i}", use_container_width=True):
+                        game["draft_slot"] = i
+                        st.rerun()
+
+            reroll_slot = game["draft_slot"]
+            cur_poke = game["ash_team"][reroll_slot]
+            cur_type = cur_poke["types"][0]
+            reroll_type = type_picker_pills(
+                f"New type for Slot {reroll_slot + 1} ({cur_poke['name']}):",
+                cur_type,
+                key=f"reroll_pills_{reroll_slot}",
+            )
 
             c_ok, c_clear = st.columns([3, 1])
             with c_ok:
@@ -367,8 +357,7 @@ def main():
                     use_container_width=True,
                 ):
                     used_ids = {m["id"] for idx, m in enumerate(game["ash_team"]) if idx != reroll_slot}
-                    cur_id = game["ash_team"][reroll_slot]["id"]
-                    new_poke = pick_random_pokemon_by_type(catalog, reroll_type, used_ids, cur_id)
+                    new_poke = pick_random_pokemon_by_type(catalog, reroll_type, used_ids, cur_poke["id"])
                     game["ash_team"][reroll_slot] = new_poke
                     game["banner"] = (
                         f"Slot {reroll_slot + 1} changed to {new_poke['name']} ({format_type_label(reroll_type)})!"
@@ -378,7 +367,7 @@ def main():
                 if st.button("✖ Clear All", key="clear_draft_full", use_container_width=True):
                     game["ash_team"] = []
                     game["draft_slot"] = 0
-                    game["banner"] = "Cleared team! Pick a type for Slot 1 of 6."
+                    game["banner"] = "Cleared team! Tap a type pill for Slot 1 of 6."
                     st.rerun()
 
             if st.button("⚔️ Start Gym Battle", type="primary", use_container_width=True):
