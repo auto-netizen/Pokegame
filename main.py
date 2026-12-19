@@ -1,4 +1,5 @@
 import streamlit as st
+import streamlit.components.v1 as components
 from game_engine import (
     BADGE_ORDER,
     GYM_DATA,
@@ -33,14 +34,37 @@ def init_state(catalog: list[dict]):
             "turn": "Ash",
             "ash_team": [],           # Filled 1-by-1 up to 6 slots
             "draft_slot": 0,          # Active slot 0..5 being picked or re-rolled
-            "last_type": None,        # Remember last chosen type for quick re-roll
             "leader_team": build_gym_leader_team(catalog, default_badge),
             "ash_idx": 0,
             "leader_idx": 0,
             "winner": None,
             "anim": None,
-            "banner": "Pick a Badge to enter its Gym, then tap a Pokémon type for slots 1 to 6!",
+            "banner": "Pick a Badge to enter its Gym, then pick a Pokémon type for slots 1 to 6!",
         }
+
+
+def prevent_selectbox_keypad():
+    """Best-effort hint to keep mobile keyboards closed on Streamlit selectboxes."""
+    components.html(
+        """
+        <script>
+        (function() {
+            const doc = window.parent ? window.parent.document : document;
+            const lockInputs = () => {
+                doc.querySelectorAll('[data-baseweb="select"] input').forEach((inp) => {
+                    inp.setAttribute("inputmode", "none");
+                    inp.setAttribute("readonly", "readonly");
+                });
+            };
+            lockInputs();
+            const obs = new MutationObserver(lockInputs);
+            obs.observe(doc.body, { childList: true, subtree: true });
+            setTimeout(() => obs.disconnect(), 8000);
+        })();
+        </script>
+        """,
+        height=0,
+    )
 
 
 def check_winner(game: dict) -> str | None:
@@ -178,57 +202,6 @@ def render_team_row(label: str, team: list[dict], active_idx: int, is_turn: bool
             st.caption(f"{marker} {m['name']}{t_txt} ({m['hp']})")
 
 
-def render_type_buttons(catalog: list[dict], game: dict, target_slot: int, append_mode: bool, key_prefix: str):
-    cols_per_row = 3
-    for start in range(0, len(POKEMON_TYPES), cols_per_row):
-        row_types = POKEMON_TYPES[start : start + cols_per_row]
-        cols = st.columns(len(row_types), gap="small")
-        for idx, poke_type in enumerate(row_types):
-            with cols[idx]:
-                if st.button(
-                    format_type_label(poke_type),
-                    key=f"{key_prefix}_{target_slot}_{poke_type}",
-                    use_container_width=True,
-                ):
-                    if append_mode:
-                        used_ids = {m["id"] for m in game["ash_team"]}
-                        poke = pick_random_pokemon_by_type(catalog, poke_type, used_ids)
-                        game["ash_team"].append(poke)
-                        game["last_type"] = poke_type
-                        new_count = len(game["ash_team"])
-                        if new_count < 6:
-                            game["draft_slot"] = new_count
-                            game["banner"] = (
-                                f"Slot {new_count} got {poke['name']} ({format_type_label(poke_type)})! "
-                                f"Tap a type for Slot {new_count + 1} of 6."
-                            )
-                            st.rerun()
-                        else:
-                            game["draft_slot"] = 0
-                            game["ash_idx"] = 0
-                            game["leader_idx"] = 0
-                            game["turn"] = "Ash"
-                            game["winner"] = None
-                            game["phase"] = "battle"
-                            game["anim"] = "start"
-                            leader_name = GYM_DATA[game["badge_key"]]["leader"]
-                            game["banner"] = (
-                                f"All 6 picked! Slot 6 got {poke['name']}! "
-                                f"Gym Battle starts vs {leader_name}!"
-                            )
-                            st.rerun()
-                    else:
-                        used_ids = {m["id"] for i, m in enumerate(game["ash_team"]) if i != target_slot}
-                        cur_id = game["ash_team"][target_slot]["id"]
-                        new_poke = pick_random_pokemon_by_type(catalog, poke_type, used_ids, cur_id)
-                        game["ash_team"][target_slot] = new_poke
-                        game["last_type"] = poke_type
-                        game["banner"] = (
-                            f"Slot {target_slot + 1} changed to {new_poke['name']} ({format_type_label(poke_type)})!"
-                        )
-                        st.rerun()
-
-
 def main():
     catalog = load_all_gen1()
     init_state(catalog)
@@ -290,6 +263,7 @@ def main():
     st.info(f"💬 {game['banner']}")
 
     if game["phase"] == "select_badge":
+        prevent_selectbox_keypad()
         chosen_badge = st.selectbox(
             "Choose a Kanto Badge to challenge:",
             BADGE_ORDER,
@@ -301,17 +275,17 @@ def main():
             game["leader_team"] = build_gym_leader_team(catalog, chosen_badge)
             game["ash_team"] = []
             game["draft_slot"] = 0
-            game["last_type"] = None
             game["ash_idx"] = 0
             game["leader_idx"] = 0
             game["phase"] = "pick_team"
             game["banner"] = (
                 f"Welcome to {GYM_DATA[chosen_badge]['gym_name']}! "
-                f"Tap a type button for Slot 1 of 6."
+                f"Pick a type for Slot 1 of 6 and hit Confirm."
             )
             st.rerun()
 
     elif game["phase"] == "pick_team":
+        prevent_selectbox_keypad()
         picked_count = len(game["ash_team"])
         active_slot = min(picked_count, 5) if picked_count < 6 else game["draft_slot"]
 
@@ -319,34 +293,93 @@ def main():
 
         if picked_count < 6:
             st.markdown(f"**Picking Slot {picked_count + 1} of 6** — {gym['advantage_hint']}")
-            render_type_buttons(catalog, game, picked_count, append_mode=True, key_prefix="pick")
-        else:
-            st.markdown("**All 6 slots filled! Tap a slot (1–6) to re-roll, or start the Gym Battle:**")
-            slot_cols = st.columns(6, gap="small")
-            for i in range(6):
-                with slot_cols[i]:
-                    mark = "👉 " if i == game["draft_slot"] else ""
-                    if st.button(f"{mark}#{i+1}", key=f"slot_sel_{i}", use_container_width=True):
-                        game["draft_slot"] = i
-                        st.rerun()
+            default_type = gym["strong_types"][picked_count % len(gym["strong_types"])]
+            chosen_type = st.selectbox(
+                f"Type for Slot {picked_count + 1}:",
+                POKEMON_TYPES,
+                index=POKEMON_TYPES.index(default_type) if default_type in POKEMON_TYPES else 0,
+                format_func=format_type_label,
+                key=f"draft_type_{picked_count}",
+            )
+            c_ok, c_clear = st.columns([3, 1])
+            with c_ok:
+                st.markdown('<span class="btn-red"></span>', unsafe_allow_html=True)
+                confirm_clicked = st.button(
+                    f"🔴 Confirm {format_type_label(chosen_type)}",
+                    key=f"confirm_slot_{picked_count}",
+                    use_container_width=True,
+                )
+            with c_clear:
+                clear_clicked = st.button("✖ Clear", key="clear_draft_mid", use_container_width=True)
 
-            sel_i = game["draft_slot"]
-            cur_poke = game["ash_team"][sel_i]
-            cur_type = game["last_type"] or cur_poke["types"][0]
-            st.markdown(f"**Changing Slot {sel_i + 1} ({cur_poke['name']}) — tap a type:**")
-
-            if st.button(
-                f"🔁 Try Another {format_type_label(cur_type)} for Slot {sel_i + 1}",
-                key="quick_reroll",
-                use_container_width=True,
-            ):
-                used_ids = {m["id"] for idx, m in enumerate(game["ash_team"]) if idx != sel_i}
-                new_poke = pick_random_pokemon_by_type(catalog, cur_type, used_ids, cur_poke["id"])
-                game["ash_team"][sel_i] = new_poke
-                game["banner"] = f"Slot {sel_i + 1} changed to {new_poke['name']} ({format_type_label(cur_type)})!"
+            if confirm_clicked:
+                used_ids = {m["id"] for m in game["ash_team"]}
+                poke = pick_random_pokemon_by_type(catalog, chosen_type, used_ids)
+                game["ash_team"].append(poke)
+                new_count = len(game["ash_team"])
+                if new_count < 6:
+                    game["draft_slot"] = new_count
+                    game["banner"] = (
+                        f"Slot {picked_count + 1} got {poke['name']} ({format_type_label(chosen_type)})! "
+                        f"Pick a type for Slot {new_count + 1} of 6."
+                    )
+                else:
+                    game["draft_slot"] = 0
+                    game["banner"] = (
+                        f"Slot 6 got {poke['name']}! All 6 picked — "
+                        f"reselect any slot or start the Gym Battle."
+                    )
                 st.rerun()
 
-            render_type_buttons(catalog, game, sel_i, append_mode=False, key_prefix="reroll")
+            if clear_clicked:
+                game["ash_team"] = []
+                game["draft_slot"] = 0
+                game["banner"] = "Cleared team! Pick a type for Slot 1 of 6."
+                st.rerun()
+        else:
+            st.markdown("**All 6 slots filled! Pick a slot & type to reselect, or start the Gym Battle:**")
+            c_slot, c_type = st.columns(2)
+            with c_slot:
+                reroll_slot = st.selectbox(
+                    "Slot to reselect:",
+                    range(6),
+                    index=game["draft_slot"],
+                    format_func=lambda i: f"Slot {i+1}: {game['ash_team'][i]['name']}",
+                    key="reroll_slot_select",
+                )
+                game["draft_slot"] = reroll_slot
+            with c_type:
+                cur_type = game["ash_team"][reroll_slot]["types"][0]
+                reroll_type = st.selectbox(
+                    "New type:",
+                    POKEMON_TYPES,
+                    index=POKEMON_TYPES.index(cur_type) if cur_type in POKEMON_TYPES else 0,
+                    format_func=format_type_label,
+                    key="reroll_type_select",
+                )
+
+            c_ok, c_clear = st.columns([3, 1])
+            with c_ok:
+                st.markdown('<span class="btn-red"></span>', unsafe_allow_html=True)
+                if st.button(
+                    f"🔴 Confirm {format_type_label(reroll_type)} for Slot {reroll_slot + 1}",
+                    key="confirm_reroll",
+                    use_container_width=True,
+                ):
+                    used_ids = {m["id"] for idx, m in enumerate(game["ash_team"]) if idx != reroll_slot}
+                    cur_id = game["ash_team"][reroll_slot]["id"]
+                    new_poke = pick_random_pokemon_by_type(catalog, reroll_type, used_ids, cur_id)
+                    game["ash_team"][reroll_slot] = new_poke
+                    game["banner"] = (
+                        f"Slot {reroll_slot + 1} changed to {new_poke['name']} ({format_type_label(reroll_type)})!"
+                    )
+                    st.rerun()
+            with c_clear:
+                if st.button("✖ Clear All", key="clear_draft_full", use_container_width=True):
+                    game["ash_team"] = []
+                    game["draft_slot"] = 0
+                    game["banner"] = "Cleared team! Pick a type for Slot 1 of 6."
+                    st.rerun()
 
             if st.button("⚔️ Start Gym Battle", type="primary", use_container_width=True):
                 game["ash_idx"] = 0
@@ -361,18 +394,9 @@ def main():
                 )
                 st.rerun()
 
-        c_clear, c_badge = st.columns(2)
-        with c_clear:
-            if st.button("🔄 Clear & Pick 1–6 Again", use_container_width=True):
-                game["ash_team"] = []
-                game["draft_slot"] = 0
-                game["last_type"] = None
-                game["banner"] = "Cleared team! Tap a type button for Slot 1 of 6."
-                st.rerun()
-        with c_badge:
-            if st.button("🏅 Change Badge", use_container_width=True):
-                game["phase"] = "select_badge"
-                st.rerun()
+        if st.button("🏅 Change Badge", use_container_width=True):
+            game["phase"] = "select_badge"
+            st.rerun()
 
         render_team_row(
             f"{gym['leader_badge']} {leader_name}'s Gym Team",
