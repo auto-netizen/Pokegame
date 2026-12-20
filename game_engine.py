@@ -1,323 +1,185 @@
-from concurrent.futures import ThreadPoolExecutor
 import random
-import requests
 
-ALL_151 = [
-    {"id": i, "name": name}
-    for i, name in enumerate(
-        [
-            "Bulbasaur", "Ivysaur", "Venusaur", "Charmander", "Charmeleon", "Charizard",
-            "Squirtle", "Wartortle", "Blastoise", "Caterpie", "Metapod", "Butterfree",
-            "Weedle", "Kakuna", "Beedrill", "Pidgey", "Pidgeotto", "Pidgeot",
-            "Rattata", "Raticate", "Spearow", "Fearow", "Ekans", "Arbok",
-            "Pikachu", "Raichu", "Sandshrew", "Sandslash", "Nidoran-f", "Nidorina",
-            "Nidoqueen", "Nidoran-m", "Nidorino", "Nidoking", "Clefairy", "Clefable",
-            "Vulpix", "Ninetales", "Jigglypuff", "Wigglytuff", "Zubat", "Golbat",
-            "Oddish", "Gloom", "Vileplume", "Paras", "Parasect", "Venonat",
-            "Venomoth", "Diglett", "Dugtrio", "Meowth", "Persian", "Psyduck",
-            "Golduck", "Mankey", "Primeape", "Growlithe", "Arcanine", "Poliwag",
-            "Poliwhirl", "Poliwrath", "Abra", "Kadabra", "Alakazam", "Machop",
-            "Machoke", "Machamp", "Bellsprout", "Weepinbell", "Victreebel", "Tentacool",
-            "Tentacruel", "Geodude", "Graveler", "Golem", "Ponyta", "Rapidash",
-            "Slowpoke", "Slowbro", "Magnemite", "Magneton", "Farfetchd", "Doduo",
-            "Dodrio", "Seel", "Dewgong", "Grimer", "Muk", "Shellder",
-            "Cloyster", "Gastly", "Haunter", "Gengar", "Onix", "Drowzee",
-            "Hypno", "Krabby", "Kingler", "Voltorb", "Electrode", "Exeggcute",
-            "Exeggutor", "Cubone", "Marowak", "Hitmonlee", "Hitmonchan", "Lickitung",
-            "Koffing", "Weezing", "Rhyhorn", "Rhydon", "Chansey", "Tangela",
-            "Kangaskhan", "Horsea", "Seadra", "Goldeen", "Seaking", "Staryu",
-            "Starmie", "Mr-mime", "Scyther", "Jynx", "Electabuzz", "Magmar",
-            "Pinsir", "Tauros", "Magikarp", "Gyarados", "Lapras", "Ditto",
-            "Eevee", "Vaporeon", "Jolteon", "Flareon", "Porygon", "Omanyte",
-            "Omastar", "Kabuto", "Kabutops", "Aerodactyl", "Snorlax", "Articuno",
-            "Zapdos", "Moltres", "Dratini", "Dragonair", "Dragonite", "Mewtwo",
-            "Mew",
-        ],
-        start=1,
+GRID_SIZE = 7
+
+STARTERS = {
+    "Bulbasaur": {
+        "id": 1,
+        "evo_id": 2,
+        "evo_name": "Ivysaur",
+        "emoji": "🌿",
+        "color": "#16a34a",
+    },
+    "Charmander": {
+        "id": 4,
+        "evo_id": 5,
+        "evo_name": "Charmeleon",
+        "emoji": "🔥",
+        "color": "#ea580c",
+    },
+    "Squirtle": {
+        "id": 7,
+        "evo_id": 8,
+        "evo_name": "Wartortle",
+        "emoji": "💧",
+        "color": "#0284c7",
+    },
+    "Pikachu": {
+        "id": 25,
+        "evo_id": 26,
+        "evo_name": "Raichu",
+        "emoji": "⚡",
+        "color": "#ca8a04",
+    },
+}
+
+WILD_TYPES = {
+    "pidgey": {"name": "Pidgey", "emoji": "🕊️", "id": 16, "zone": "meadow"},
+    "geodude": {"name": "Geodude", "emoji": "🪨", "id": 74, "zone": "rock"},
+    "magikarp": {"name": "Magikarp", "emoji": "🐟", "id": 129, "zone": "water"},
+    "zapdos": {"name": "Zapdos", "emoji": "⚡", "id": 145, "zone": "storm"},
+}
+
+GOAL = {"pidgey": 3, "geodude": 1, "magikarp": 2, "zapdos": 1}
+
+ZONE_STYLES = {
+    "meadow": {"bg": "#dcfce7", "border": "#86efac", "label": "Meadow"},
+    "rock": {"bg": "#e7e5e4", "border": "#a8a29e", "label": "Rocky Hill"},
+    "water": {"bg": "#e0f2fe", "border": "#7dd3fc", "label": "Pond"},
+    "storm": {"bg": "#fef9c3", "border": "#fde047", "label": "Storm Peak"},
+}
+
+
+def sprite_url(poke_id: int) -> str:
+    return (
+        "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/"
+        f"pokemon/other/official-artwork/{poke_id}.png"
     )
-]
-
-TYPE_LABELS = {
-    "normal": "⚪ Normal",
-    "fire": "🔥 Fire",
-    "water": "💧 Water",
-    "electric": "⚡ Electric",
-    "grass": "🌿 Grass",
-    "ice": "❄️ Ice",
-    "fighting": "🥊 Fighting",
-    "poison": "☠️ Poison",
-    "ground": "🏜️ Ground",
-    "flying": "🕊️ Flying",
-    "psychic": "🔮 Psychic",
-    "bug": "🐛 Bug",
-    "rock": "🪨 Rock",
-    "ghost": "👻 Ghost",
-    "dragon": "🐉 Dragon",
-}
-
-POKEMON_TYPES = list(TYPE_LABELS.keys())
-
-GYM_DATA = {
-    "Boulder": {
-        "icon": "🪨",
-        "leader": "Brock",
-        "leader_badge": "🪨",
-        "gym_type": "rock",
-        "gym_name": "Pewter City Rock Gym",
-        "bg": "#e7e5e4",
-        "border": "#78716c",
-        "advantage_hint": "Try 💧 Water or 🌿 Grass types to beat Brock's Rock Pokémon!",
-        "strong_types": ["water", "grass"],
-        "roster": ["Geodude", "Onix"],
-    },
-    "Cascade": {
-        "icon": "💧",
-        "leader": "Misty",
-        "leader_badge": "💧",
-        "gym_type": "water",
-        "gym_name": "Cerulean City Water Gym",
-        "bg": "#e0f2fe",
-        "border": "#0284c7",
-        "advantage_hint": "Try ⚡ Electric or 🌿 Grass types to beat Misty's Water Pokémon!",
-        "strong_types": ["electric", "grass"],
-        "roster": ["Staryu", "Starmie", "Goldeen", "Psyduck"],
-    },
-    "Thunder": {
-        "icon": "⚡",
-        "leader": "Lt. Surge",
-        "leader_badge": "⚡",
-        "gym_type": "electric",
-        "gym_name": "Vermilion City Electric Gym",
-        "bg": "#fef9c3",
-        "border": "#ca8a04",
-        "advantage_hint": "Try 🏜️ Ground types to beat Lt. Surge's Electric Pokémon!",
-        "strong_types": ["ground"],
-        "roster": ["Voltorb", "Raichu"],
-    },
-    "Rainbow": {
-        "icon": "🌿",
-        "leader": "Erika",
-        "leader_badge": "🌿",
-        "gym_type": "grass",
-        "gym_name": "Celadon City Grass Gym",
-        "bg": "#dcfce7",
-        "border": "#16a34a",
-        "advantage_hint": "Try 🔥 Fire, 🕊️ Flying, ❄️ Ice, or 🐛 Bug types to beat Erika's Grass Pokémon!",
-        "strong_types": ["fire", "flying", "ice", "bug"],
-        "roster": ["Tangela", "Weepinbell", "Gloom", "Vileplume"],
-    },
-    "Soul": {
-        "icon": "🩷",
-        "leader": "Koga",
-        "leader_badge": "🩷",
-        "gym_type": "poison",
-        "gym_name": "Fuchsia City Poison Gym",
-        "bg": "#f3e8ff",
-        "border": "#9333ea",
-        "advantage_hint": "Try 🏜️ Ground or 🔮 Psychic types to beat Koga's Poison Pokémon!",
-        "strong_types": ["ground", "psychic"],
-        "roster": ["Venonat", "Golbat", "Weezing"],
-    },
-    "Marsh": {
-        "icon": "🔮",
-        "leader": "Sabrina",
-        "leader_badge": "🔮",
-        "gym_type": "psychic",
-        "gym_name": "Saffron City Psychic Gym",
-        "bg": "#fce7f3",
-        "border": "#db2777",
-        "advantage_hint": "Try 🐛 Bug or 👻 Ghost types to beat Sabrina's Psychic Pokémon!",
-        "strong_types": ["bug", "ghost"],
-        "roster": ["Abra", "Kadabra", "Alakazam", "Mr-mime"],
-    },
-    "Volcano": {
-        "icon": "🔥",
-        "leader": "Blaine",
-        "leader_badge": "🔥",
-        "gym_type": "fire",
-        "gym_name": "Cinnabar Island Fire Gym",
-        "bg": "#ffedd5",
-        "border": "#ea580c",
-        "advantage_hint": "Try 💧 Water, 🏜️ Ground, or 🪨 Rock types to beat Blaine's Fire Pokémon!",
-        "strong_types": ["water", "ground", "rock"],
-        "roster": ["Ninetales", "Rapidash", "Magmar"],
-    },
-    "Earth": {
-        "icon": "🌱",
-        "leader": "Giovanni",
-        "leader_badge": "🌱",
-        "gym_type": "ground",
-        "gym_name": "Viridian City Ground Gym",
-        "bg": "#fef3c7",
-        "border": "#b45309",
-        "advantage_hint": "Try 💧 Water, 🌿 Grass, or ❄️ Ice types to beat Giovanni's Ground Pokémon!",
-        "strong_types": ["water", "grass", "ice"],
-        "roster": ["Rhyhorn", "Rhydon", "Dugtrio", "Nidoking"],
-    },
-}
-
-BADGE_ORDER = list(GYM_DATA.keys())
-
-SUPER_EFFECTIVE = {
-    ("fire", "grass"), ("fire", "ice"), ("fire", "bug"),
-    ("water", "fire"), ("water", "ground"), ("water", "rock"),
-    ("grass", "water"), ("grass", "ground"), ("grass", "rock"),
-    ("electric", "water"), ("electric", "flying"),
-    ("ice", "grass"), ("ice", "ground"), ("ice", "flying"), ("ice", "dragon"),
-    ("fighting", "normal"), ("fighting", "ice"), ("fighting", "rock"),
-    ("ground", "fire"), ("ground", "electric"), ("ground", "poison"), ("ground", "rock"),
-    ("psychic", "fighting"), ("psychic", "poison"),
-    ("bug", "grass"), ("bug", "psychic"),
-    ("rock", "fire"), ("rock", "ice"), ("rock", "flying"), ("rock", "bug"),
-    ("ghost", "psychic"), ("ghost", "ghost"),
-    ("dragon", "dragon"),
-}
-
-SILLY_FACES = ["🤪", "😜", "🙃", "😝", "🤡"]
 
 
-def format_type_label(poke_type: str) -> str:
-    return TYPE_LABELS.get(poke_type.lower(), f"✨ {poke_type.title()}")
+def zone_at(pos: tuple[int, int]) -> str:
+    r, c = pos
+    if r <= 1 and c >= 4:
+        return "storm"
+    if r >= 4 and c <= 2:
+        return "water"
+    if r <= 2 and c <= 2:
+        return "rock"
+    return "meadow"
 
 
-def fetch_pokemon_record(poke_id: int, display_name: str) -> dict:
-    clean_name = display_name.replace("-", " ").title()
-    fallback_sprite = (
-        f"https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/{poke_id}.png"
-    )
-    try:
-        url = f"https://pokeapi.co/api/v2/pokemon/{poke_id}"
-        data = requests.get(url, timeout=6).json()
-        types = [t["type"]["name"] for t in data["types"]]
-        sprite = (
-            data["sprites"]["other"]["official-artwork"]["front_default"]
-            or data["sprites"]["front_default"]
-            or fallback_sprite
-        )
-        known_moves = []
-        for item in data["moves"]:
-            mv = item["move"]["name"].replace("-", " ").title()
-            if mv not in known_moves:
-                known_moves.append(mv)
-            if len(known_moves) == 2:
-                break
-        while len(known_moves) < 2:
-            known_moves.append("Tackle")
-
-        base_hp = next((s["base_stat"] for s in data["stats"] if s["stat"]["name"] == "hp"), 60)
-        max_hp = max(80, min(120, base_hp + 20))
-
-        return {
-            "id": poke_id,
-            "name": clean_name,
-            "types": types,
-            "sprite": sprite,
-            "moves": known_moves[:2],
-            "max_hp": max_hp,
-        }
-    except Exception:
-        return {
-            "id": poke_id,
-            "name": clean_name,
-            "types": ["normal"],
-            "sprite": fallback_sprite,
-            "moves": ["Tackle", "Quick Attack"],
-            "max_hp": 90,
-        }
+def zone_coords(zone: str) -> list[tuple[int, int]]:
+    return [
+        (r, c)
+        for r in range(GRID_SIZE)
+        for c in range(GRID_SIZE)
+        if zone_at((r, c)) == zone
+    ]
 
 
-def fetch_all_151_fast() -> list[dict]:
-    with ThreadPoolExecutor(max_workers=16) as pool:
-        futures = [pool.submit(fetch_pokemon_record, p["id"], p["name"]) for p in ALL_151]
-        return [f.result() for f in futures]
+def spawn_wild(player_pos: tuple[int, int], existing: dict | None = None) -> dict[tuple[int, int], str]:
+    spots = dict(existing or {})
+    occupied = set(spots.keys()) | {player_pos}
+    rng = random.Random()
+
+    desired = {
+        "pidgey": 3,
+        "geodude": 2,
+        "magikarp": 3,
+        "zapdos": 2,
+    }
+    for kind, target_count in desired.items():
+        current_count = sum(1 for v in spots.values() if v == kind)
+        needed = max(0, target_count - current_count)
+        zone = WILD_TYPES[kind]["zone"]
+        candidates = [p for p in zone_coords(zone) if p not in occupied]
+        if not candidates:
+            candidates = [
+                (r, c)
+                for r in range(GRID_SIZE)
+                for c in range(GRID_SIZE)
+                if (r, c) not in occupied
+            ]
+        rng.shuffle(candidates)
+        for pos in candidates[:needed]:
+            spots[pos] = kind
+            occupied.add(pos)
+    return spots
 
 
-def make_fighter(record: dict) -> dict:
+def new_journey_state() -> dict:
+    start_pos = (3, 3)
     return {
-        **record,
-        "hp": record["max_hp"],
-        "berries": 3,
+        "starter": "Bulbasaur",
+        "started": False,
+        "pos": start_pos,
+        "counts": {k: 0 for k in GOAL},
+        "wild": spawn_wild(start_pos),
+        "evolved": False,
+        "evo_anim": False,
+        "last_move": None,
+        "msg": "Pick your buddy below to begin!",
     }
 
 
-def pick_random_pokemon_by_type(
-    catalog: list[dict],
-    poke_type: str,
-    exclude_ids: set[int] | None = None,
-    current_id: int | None = None,
-) -> dict:
-    exclude = set(exclude_ids or set())
-    matching = [r for r in catalog if poke_type.lower() in r["types"]]
-    if not matching:
-        matching = catalog
-
-    candidates = [r for r in matching if r["id"] not in exclude and r["id"] != current_id]
-    if not candidates:
-        candidates = [r for r in matching if r["id"] != current_id]
-    if not candidates:
-        candidates = matching
-    return make_fighter(random.choice(candidates))
+def is_adjacent_or_on(p1: tuple[int, int], p2: tuple[int, int]) -> bool:
+    return abs(p1[0] - p2[0]) + abs(p1[1] - p2[1]) <= 1
 
 
-def build_gym_leader_team(catalog: list[dict], badge_key: str) -> list[dict]:
-    gym = GYM_DATA[badge_key]
-    by_name = {r["name"].lower(): r for r in catalog}
-    team = []
-    for poke_name in gym["roster"]:
-        rec = by_name.get(poke_name.lower())
-        if rec:
-            team.append(make_fighter(rec))
-    while len(team) < 6:
-        rec = random.choice(catalog)
-        team.append(make_fighter(rec))
-    return team[:6]
+def nearby_wild_positions(game: dict) -> list[tuple[int, int]]:
+    pos = game["pos"]
+    return [
+        w_pos
+        for w_pos in game["wild"]
+        if is_adjacent_or_on(pos, w_pos)
+    ]
 
 
-def next_alive_idx(team: list[dict], current_idx: int) -> int | None:
-    for offset in range(1, len(team) + 1):
-        idx = (current_idx + offset) % len(team)
-        if team[idx]["hp"] > 0:
-            return idx
-    return None
+def move_player(game: dict, dr: int, dc: int) -> None:
+    r, c = game["pos"]
+    nr = max(0, min(GRID_SIZE - 1, r + dr))
+    nc = max(0, min(GRID_SIZE - 1, c + dc))
+    game["pos"] = (nr, nc)
+    game["last_move"] = (dr, dc)
+
+    nearby = [WILD_TYPES[game["wild"][p]]["name"] for p in nearby_wild_positions(game)]
+    if nearby:
+        game["msg"] = f"Right next to {', '.join(nearby)}! Press 🔴 Train."
+    else:
+        zone_name = ZONE_STYLES[zone_at((nr, nc))]["label"]
+        game["msg"] = f"Exploring {zone_name}. Keep walking!"
 
 
-def apply_attack(attacker: dict, defender: dict, move_idx: int) -> str:
-    move_name = attacker["moves"][move_idx]
-    base_dmg = random.randint(15, 25) if move_idx == 1 else random.randint(10, 20)
+def train_nearby(game: dict) -> None:
+    targets = nearby_wild_positions(game)
+    if not targets:
+        game["msg"] = "Walk next to a wild Pokémon first, then press 🔴 Train!"
+        return
 
-    atk_type = attacker["types"][0]
-    mult = 1.0
-    eff_msg = ""
-    for def_type in defender["types"]:
-        if (atk_type, def_type) in SUPER_EFFECTIVE:
-            mult = 1.5
-            eff_msg = " Super effective!"
-            break
+    target_pos = targets[0]
+    kind = game["wild"].pop(target_pos)
+    info = WILD_TYPES[kind]
+    game["counts"][kind] = min(GOAL[kind], game["counts"][kind] + 1)
+    game["msg"] = f"Trained with {info['emoji']} {info['name']}! ({game['counts'][kind]}/{GOAL[kind]})"
 
-    dmg = int(base_dmg * mult)
-    defender["hp"] = max(0, defender["hp"] - dmg)
-    return f"{attacker['name']} used {move_name} for {dmg} damage!{eff_msg}"
+    starter_name = game["starter"]
+    starter = STARTERS[starter_name]
+    if all(game["counts"][k] >= GOAL[k] for k in GOAL) and not game["evolved"]:
+        game["evolved"] = True
+        game["evo_anim"] = True
+        game["msg"] = f"✨ WHOA! {starter_name} evolved into {starter['evo_name']}!"
 
-
-def apply_eat(fighter: dict) -> str:
-    if fighter["berries"] <= 0:
-        return f"{fighter['name']} has no snacks left!"
-    fighter["berries"] -= 1
-    heal = 20
-    fighter["hp"] = min(fighter["max_hp"], fighter["hp"] + heal)
-    return f"{fighter['name']} ate a berry and got +{heal} HP!"
+    game["wild"] = spawn_wild(game["pos"], game["wild"])
 
 
-def apply_silly_face(active_player: str, state: dict) -> str:
-    """Pure skip/distraction move: no damage dealt and no HP restored."""
-    face = random.choice(SILLY_FACES)
-    me = state["ash_team"][state["ash_idx"]] if active_player == "Ash" else state["leader_team"][state["leader_idx"]]
-    return f"{face} {active_player} did a Silly Skip with {me['name']}! No damage, no heal — turn skipped!"
-
-
-def award_sequential_badge(badges_by_trainer: dict, badge_key: str) -> str:
-    earned = badges_by_trainer.setdefault("Ash", [])
-    label = f"{GYM_DATA[badge_key]['icon']} {badge_key}"
-    if label not in earned:
-        earned.append(label)
-    return label
+def cheer_hint(game: dict) -> None:
+    if game["evolved"]:
+        starter = STARTERS[game["starter"]]
+        game["msg"] = f"🎉 {starter['evo_name']} is all evolved! Keep exploring or start a new journey."
+        return
+    missing = [
+        f"{GOAL[k] - game['counts'][k]} {WILD_TYPES[k]['emoji']} {WILD_TYPES[k]['name']}"
+        for k in GOAL
+        if game["counts"][k] < GOAL[k]
+    ]
+    game["msg"] = "Still need: " + ", ".join(missing)
