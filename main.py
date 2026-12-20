@@ -2,16 +2,14 @@ import streamlit as st
 from game_engine import (
     GOAL,
     GRID_SIZE,
+    SLEEP_TRAPS,
     STARTERS,
     WILD_TYPES,
     ZONE_STYLES,
-    cheer_hint,
     move_player,
-    nearby_wild_positions,
     new_journey_state,
     sprite_url,
-    train_nearby,
-    zone_at,
+    total_maps_for,
 )
 
 st.set_page_config(page_title="Pocket Journey", page_icon="🌿", layout="centered")
@@ -22,113 +20,147 @@ def init_state():
         st.session_state.journey = new_journey_state()
 
 
-def render_starter_picker(game: dict):
-    st.markdown("### 🗺️ Choose Your Buddy")
-    st.caption("Tap a button under a Pokémon to start your journey.")
+def render_home_screen():
+    st.markdown("### 🗺️ Choose Your Pokémon")
+    st.caption("Tap under a Pokémon to start at its base form and evolve through its maps.")
     cols = st.columns(4, gap="small")
     for col, (name, info) in zip(cols, STARTERS.items()):
+        base = info["stages"][0]
+        final = info["stages"][-1]
+        maps_count = total_maps_for(name)
+        map_word = "1 map" if maps_count == 1 else f"{maps_count} maps"
         with col:
             st.markdown(
                 f"""
                 <div style="background:#f8fafc;border:2px solid {info['color']};border-radius:14px;
-                padding:8px 6px;text-align:center;margin-bottom:6px;">
-                    <img src="{sprite_url(info['id'])}" style="width:100%;max-width:96px;height:96px;object-fit:contain;display:block;margin:0 auto;">
-                    <div style="font-weight:800;font-size:14px;color:#0f172a;margin-top:4px;">{info['emoji']} {name}</div>
+                padding:8px 4px;text-align:center;margin-bottom:6px;">
+                    <div style="font-size:18px;line-height:1.1;">{info['type_emoji']}</div>
+                    <img src="{sprite_url(base['id'])}" style="width:100%;max-width:88px;height:88px;object-fit:contain;display:block;margin:2px auto;">
+                    <div style="font-weight:900;font-size:13px;color:#0f172a;">{name}</div>
+                    <div style="font-size:10px;color:#475569;font-weight:700;">→ {final['name']} ({map_word})</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
-            if st.button(f"Pick {name}", key=f"pick_{name}", use_container_width=True):
-                fresh = new_journey_state()
-                fresh["starter"] = name
-                fresh["started"] = True
-                fresh["msg"] = f"Find 3 🕊️, 1 🪨, 2 🐟, and 1 ⚡ to evolve {name}!"
-                st.session_state.journey = fresh
+            if st.button(f"{info['type_emoji']} Pick {name}", key=f"pick_{name}", use_container_width=True):
+                st.session_state.journey = new_journey_state(starter=name, started=True)
                 st.rerun()
 
 
-def render_map(game: dict, player_sprite: str, starter_emoji: str, evo_anim: bool):
-    pr, pc = game["pos"]
-    nearby = set(nearby_wild_positions(game))
+def render_hud(game: dict, stage: dict, starter_info: dict, evo_anim: bool, sleep_anim: bool):
+    cls = "evo-burst" if evo_anim else ("sleep-shake" if sleep_anim else "")
+    chips = []
+    for kind, target in GOAL.items():
+        w = WILD_TYPES[kind]
+        got = game["counts"][kind]
+        done_bg = "#bbf7d0" if got >= target else "#f1f5f9"
+        chips.append(
+            f'<div style="background:{done_bg};border:1.5px solid #cbd5e1;border-radius:10px;'
+            f'padding:4px 6px;text-align:center;min-width:62px;flex:1;">'
+            f'<div style="font-size:14px;line-height:1.1;">{w["emoji"]}</div>'
+            f'<div style="font-size:12px;font-weight:900;color:#0f172a;">{got}/{target}</div>'
+            f'</div>'
+        )
 
-    cells_html = []
-    for r in range(GRID_SIZE):
-        for c in range(GRID_SIZE):
-            zone = ZONE_STYLES[zone_at((r, c))]
-            is_player = (r, c) == (pr, pc)
-            wild_kind = game["wild"].get((r, c))
-
-            if is_player:
-                cls = "player-sprite evo-burst" if evo_anim else "player-sprite"
-                content = (
-                    f'<img src="{player_sprite}" class="{cls}" '
-                    f'style="width:46px;height:46px;object-fit:contain;">'
-                )
-                border = "2.5px solid #2563eb"
-                bg = "#eff6ff"
-            elif wild_kind:
-                w = WILD_TYPES[wild_kind]
-                ring = "box-shadow:0 0 0 2px #ef4444 inset;" if (r, c) in nearby else ""
-                content = (
-                    f'<img src="{sprite_url(w["id"])}" '
-                    f'style="width:36px;height:36px;object-fit:contain;opacity:0.95;">'
-                    f'<span style="position:absolute;top:1px;right:2px;font-size:11px;">{w["emoji"]}</span>'
-                )
-                border = f"1.5px solid {zone['border']}"
-                bg = zone["bg"]
-                cells_html.append(
-                    f'<div style="position:relative;background:{bg};border:{border};{ring}'
-                    f'border-radius:10px;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;">'
-                    f"{content}</div>"
-                )
-                continue
-            else:
-                content = ""
-                border = f"1px solid {zone['border']}"
-                bg = zone["bg"]
-
-            cells_html.append(
-                f'<div style="position:relative;background:{bg};border:{border};'
-                f'border-radius:10px;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;">'
-                f"{content}</div>"
-            )
-
+    map_num = min(game["stage_idx"] + 1, game["maps_total"])
     st.markdown(
         f"""
-        <div style="display:grid;grid-template-columns:repeat({GRID_SIZE},1fr);gap:4px;
-        max-width:460px;margin:6px auto 8px auto;padding:8px;background:#ffffff;
-        border:2px solid #cbd5e1;border-radius:16px;">
-            {"".join(cells_html)}
-        </div>
-        <div style="text-align:center;font-size:12px;color:#475569;margin-bottom:6px;">
-            {starter_emoji} <b>You</b> (blue border) • 🪨 Rocky Hill • 💧 Pond • ⚡ Storm Peak • 🌿 Meadow
+        <div class="hud-sticky" style="background:#ffffff;border:2px solid {starter_info['color']};border-radius:14px;
+        padding:6px 8px;margin-bottom:6px;box-shadow:0 4px 12px rgba(15,23,42,0.08);">
+            <div style="display:flex;align-items:center;gap:8px;">
+                <img src="{sprite_url(stage['id'])}" class="{cls}" style="width:46px;height:46px;object-fit:contain;flex-shrink:0;">
+                <div style="flex:1;min-width:0;">
+                    <div style="font-size:13px;font-weight:900;color:#0f172a;">
+                        {starter_info['type_emoji']} {stage['name']} • Map {map_num}/{game['maps_total']}
+                    </div>
+                    <div style="font-size:11px;color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{game['msg']}</div>
+                </div>
+            </div>
+            <div style="display:flex;gap:4px;margin-top:6px;">{"".join(chips)}</div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
 
-def render_compact_dpad(game: dict):
-    """Keeps all 4 arrow buttons in one compact touch cluster."""
-    st.markdown('<div class="dpad-wrap">', unsafe_allow_html=True)
+def render_map(game: dict, player_sprite: str, evo_anim: bool, sleep_anim: bool):
+    pr, pc = game["pos"]
+    rocks = game["rocks"]
+    waters = game["waters"]
+    wild = game["wild"]
+    traps = game["traps"]
 
-    r1_l, r1_u, r1_r = st.columns([1, 1, 1], gap="small")
-    with r1_u:
-        if st.button("⬆️", key="go_up", use_container_width=True):
+    cells = []
+    for r in range(GRID_SIZE):
+        for c in range(GRID_SIZE):
+            pos = (r, c)
+            zone = ZONE_STYLES[zone_at(pos)]
+            bg = zone["bg"]
+            border = f"1px solid {zone['border']}"
+
+            if pos == (pr, pc):
+                cls = "evo-burst" if evo_anim else ("sleep-shake" if sleep_anim else "player-hop")
+                inner = f'<img src="{player_sprite}" class="{cls}" style="width:92%;height:92%;object-fit:contain;">'
+                bg = "#eff6ff"
+                border = "2px solid #2563eb"
+            elif pos in traps:
+                t = SLEEP_TRAPS[traps[pos]]
+                inner = (
+                    f'<img src="{sprite_url(t["id"])}" style="width:86%;height:86%;object-fit:contain;">'
+                    f'<span class="cell-badge">{t["emoji"]}</span>'
+                )
+                bg = "#fae8ff"
+                border = "1.5px solid #c026d3"
+            elif pos in wild:
+                w = WILD_TYPES[wild[pos]]
+                inner = (
+                    f'<img src="{sprite_url(w["id"])}" style="width:82%;height:82%;object-fit:contain;">'
+                    f'<span class="cell-badge">{w["emoji"]}</span>'
+                )
+            elif pos in rocks:
+                inner = '<span style="font-size:16px;">🪨</span>'
+                bg = "#d6d3d1"
+                border = "1px solid #a8a29e"
+            elif pos in waters:
+                inner = '<span style="font-size:15px;">💧</span>'
+                bg = "#bae6fd"
+                border = "1px solid #38bdf8"
+            else:
+                inner = ""
+
+            cells.append(f'<div class="map-cell" style="background:{bg};border:{border};">{inner}</div>')
+
+    st.markdown(
+        f"""
+        <div class="map-grid">{"".join(cells)}</div>
+        <div style="text-align:center;font-size:11px;color:#475569;margin:4px 0 8px 0;">
+            Walk over 🕊️ 🪨 🐟 ⚡ to evolve • Dodge 💤 Snorlax &amp; 👻 Gengar
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_dpad(game: dict):
+    st.markdown('<div class="dpad-box">', unsafe_allow_html=True)
+
+    _, c_u, _ = st.columns([1, 1, 1], gap="small")
+    with c_u:
+        if st.button("⬆️", key="dpad_up", use_container_width=True):
             move_player(game, -1, 0)
             st.rerun()
 
-    r2_l, r2_d, r2_r = st.columns([1, 1, 1], gap="small")
-    with r2_l:
-        if st.button("⬅️", key="go_left", use_container_width=True):
+    c1, c2, c3 = st.columns([1, 1, 1], gap="small")
+    with c1:
+        if st.button("⬅️", key="dpad_left", use_container_width=True):
             move_player(game, 0, -1)
             st.rerun()
-    with r2_d:
-        if st.button("⬇️", key="go_down", use_container_width=True):
+    with c2:
+        if st.button("⬇️", key="dpad_down", use_container_width=True):
             move_player(game, 1, 0)
             st.rerun()
-    with r2_r:
-        if st.button("➡️", key="go_right", use_container_width=True):
+    with c3:
+        if st.button("➡️", key="dpad_right", use_container_width=True):
             move_player(game, 0, 1)
             st.rerun()
 
@@ -142,83 +174,109 @@ def main():
     st.markdown(
         """
         <style>
+        .block-container { padding-top: 0.75rem !important; padding-bottom: 1.5rem !important; max-width: 560px !important; }
+        .hud-sticky { position: sticky; top: 0.25rem; z-index: 30; }
+        .map-grid {
+            display: grid;
+            grid-template-columns: repeat(11, minmax(0, 1fr));
+            gap: 2px;
+            width: 100%;
+            padding: 6px;
+            background: #ffffff;
+            border: 2px solid #cbd5e1;
+            border-radius: 14px;
+        }
+        .map-cell {
+            position: relative;
+            aspect-ratio: 1 / 1;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+        .cell-badge {
+            position: absolute;
+            top: 0px;
+            right: 1px;
+            font-size: 9px;
+            line-height: 1;
+        }
+        .dpad-box {
+            max-width: 252px;
+            margin: 4px auto 8px auto;
+            background: #f1f5f9;
+            padding: 8px;
+            border-radius: 20px;
+            border: 2px solid #cbd5e1;
+        }
+        .dpad-box div.stButton > button {
+            min-height: 58px !important;
+            font-size: 26px !important;
+            border-radius: 14px !important;
+            background: #ffffff !important;
+            border: 2px solid #94a3b8 !important;
+            padding: 0 !important;
+        }
+        [data-testid="stHorizontalBlock"] {
+            flex-direction: row !important;
+            gap: 6px !important;
+        }
+        [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+            min-width: 0 !important;
+            flex: 1 1 0 !important;
+        }
         @keyframes evoGlow {
-            0%   { transform: scale(0.75); filter: brightness(2.5) drop-shadow(0 0 18px #fde047); }
-            35%  { transform: scale(1.28) rotate(-8deg); filter: brightness(1.8) drop-shadow(0 0 28px #4ade80); }
-            70%  { transform: scale(0.92) rotate(8deg); filter: brightness(2.2) drop-shadow(0 0 24px #60a5fa); }
-            100% { transform: scale(1); filter: brightness(1) drop-shadow(0 0 0 transparent); }
+            0%   { transform: scale(0.75); filter: brightness(2.5) drop-shadow(0 0 16px #fde047); }
+            50%  { transform: scale(1.25) rotate(-6deg); filter: brightness(1.8) drop-shadow(0 0 24px #4ade80); }
+            100% { transform: scale(1); filter: brightness(1); }
         }
-        @keyframes stepHop {
-            0%   { transform: scale(0.84) translateY(3px); }
-            60%  { transform: scale(1.08) translateY(-2px); }
-            100% { transform: scale(1) translateY(0); }
+        @keyframes playerHop {
+            0%   { transform: scale(0.85); }
+            60%  { transform: scale(1.1); }
+            100% { transform: scale(1); }
         }
-        .player-sprite { animation: stepHop 0.25s ease-out; }
-        .evo-burst     { animation: evoGlow 1.15s ease-in-out 2; }
-        .dpad-wrap { max-width: 240px; margin: 4px auto 8px auto; }
-        .dpad-wrap div.stButton > button {
-            min-height: 54px !important;
-            font-size: 24px !important;
-            padding: 4px !important;
-            border-radius: 12px !important;
+        @keyframes sleepShake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            75% { transform: translateX(5px); }
         }
-        div.stButton > button.btn-red  { background:#dc2626 !important; color:#ffffff !important; border:none !important; font-weight:800 !important; min-height: 50px !important; }
-        div.stButton > button.btn-blue { background:#2563eb !important; color:#ffffff !important; border:none !important; font-weight:800 !important; min-height: 50px !important; }
+        .player-hop  { animation: playerHop 0.2s ease-out; }
+        .evo-burst   { animation: evoGlow 1.1s ease-in-out 2; }
+        .sleep-shake { animation: sleepShake 0.35s ease-in-out 2; }
         </style>
         """,
         unsafe_allow_html=True,
     )
 
     if not game["started"]:
-        render_starter_picker(game)
+        render_home_screen()
         return
 
-    starter = STARTERS[game["starter"]]
-    is_evo = game["evolved"]
-    cur_id = starter["evo_id"] if is_evo else starter["id"]
-    cur_name = starter["evo_name"] if is_evo else game["starter"]
+    starter_info = STARTERS[game["starter"]]
+    stage = starter_info["stages"][game["stage_idx"]]
+
     evo_anim = bool(game["evo_anim"])
+    sleep_anim = bool(game["sleep_anim"])
     game["evo_anim"] = False
+    game["sleep_anim"] = False
 
     if evo_anim:
         st.balloons()
 
-    top_l, top_r = st.columns([1, 2.4], gap="small")
-    with top_l:
-        cls = "evo-burst" if evo_anim else ""
-        st.markdown(
-            f'<div style="text-align:center;background:#f8fafc;border:2px solid {starter["color"]};'
-            f'border-radius:14px;padding:6px;">'
-            f'<img src="{sprite_url(cur_id)}" class="{cls}" style="width:92px;height:92px;object-fit:contain;">'
-            f'<div style="font-weight:800;font-size:14px;">{starter["emoji"]} {cur_name}</div>'
-            f'</div>',
-            unsafe_allow_html=True,
-        )
-    with top_r:
-        st.info(f"💬 {game['msg']}")
-        q_cols = st.columns(4, gap="small")
-        for col, (kind, target) in zip(q_cols, GOAL.items()):
-            w = WILD_TYPES[kind]
-            col.metric(f"{w['emoji']} {w['name']}", f"{game['counts'][kind]}/{target}")
+    render_hud(game, stage, starter_info, evo_anim, sleep_anim)
+    render_map(game, sprite_url(stage["id"]), evo_anim, sleep_anim)
 
-    render_map(game, sprite_url(cur_id), starter["emoji"], evo_anim)
-    render_compact_dpad(game)
-
-    red_col, blue_col = st.columns(2, gap="small")
-    with red_col:
-        st.markdown('<span class="btn-red"></span>', unsafe_allow_html=True)
-        if st.button("🔴 Train", key="btn_train", use_container_width=True):
-            train_nearby(game)
+    if game["completed"]:
+        st.success(f"🎉 {stage['name']} finished all {game['maps_total']} evolution map(s)!")
+        if st.button("🏠 Back to Home Screen", type="primary", use_container_width=True):
+            st.session_state.journey = new_journey_state(starter=game["starter"], started=False)
             st.rerun()
-    with blue_col:
-        st.markdown('<span class="btn-blue"></span>', unsafe_allow_html=True)
-        if st.button("🔵 Cheer / Hint", key="btn_cheer", use_container_width=True):
-            cheer_hint(game)
+    else:
+        render_dpad(game)
+        if st.button("🏠 Home Screen", key="home_btn", use_container_width=True):
+            st.session_state.journey = new_journey_state(starter=game["starter"], started=False)
             st.rerun()
-
-    if st.button("🔄 Pick Another Pokémon", key="reset_journey", use_container_width=True):
-        st.session_state.journey = new_journey_state()
-        st.rerun()
 
 
 if __name__ == "__main__":
