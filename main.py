@@ -1,199 +1,223 @@
-import random
 import streamlit as st
+from game_engine import (
+    GOAL,
+    GRID_SIZE,
+    STARTERS,
+    WILD_TYPES,
+    ZONE_STYLES,
+    cheer_hint,
+    move_player,
+    nearby_wild_positions,
+    new_journey_state,
+    sprite_url,
+    train_nearby,
+    zone_at,
+)
 
 st.set_page_config(page_title="Pocket Journey", page_icon="🌿", layout="centered")
 
-STARTERS = {
-    "Bulbasaur": {"id": 1, "evo_id": 2, "evo_name": "Ivysaur", "emoji": "🌿"},
-    "Charmander": {"id": 4, "evo_id": 5, "evo_name": "Charmeleon", "emoji": "🔥"},
-    "Squirtle": {"id": 7, "evo_id": 8, "evo_name": "Wartortle", "emoji": "💧"},
-    "Pikachu": {"id": 25, "evo_id": 26, "evo_name": "Raichu", "emoji": "⚡"},
-}
 
-WILD_TYPES = {
-    "pidgey": {"name": "Pidgey", "emoji": "🕊️", "id": 16},
-    "geodude": {"name": "Geodude", "emoji": "🪨", "id": 74},
-    "magikarp": {"name": "Magikarp", "emoji": "🐟", "id": 129},
-    "zapdos": {"name": "Zapdos", "emoji": "⚡", "id": 145},
-}
-
-GOAL = {"pidgey": 3, "geodude": 1, "magikarp": 2, "zapdos": 1}
-GRID_SIZE = 7
-
-
-def sprite_url(poke_id: int) -> str:
-    return f"https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/{poke_id}.png"
-
-
-def spawn_wild(player_pos):
-    spots = {}
-    rng = random.Random()
-    coords = [(r, c) for r in range(GRID_SIZE) for c in range(GRID_SIZE) if (r, c) != player_pos]
-    rng.shuffle(coords)
-    # Place at least one of each needed species so the child can always progress
-    queue = ["pidgey"] * 3 + ["geodude"] * 2 + ["magikarp"] * 3 + ["zapdos"] * 2
-    for kind, pos in zip(queue, coords):
-        spots[pos] = kind
-    return spots
-
-
-def init_game():
+def init_state():
     if "journey" not in st.session_state:
-        st.session_state.journey = {
-            "starter": "Bulbasaur",
-            "started": False,
-            "pos": (3, 3),
-            "counts": {k: 0 for k in GOAL},
-            "wild": spawn_wild((3, 3)),
-            "evolved": False,
-            "evo_anim": False,
-            "msg": "Pick your buddy, then walk with the arrows!",
-        }
+        st.session_state.journey = new_journey_state()
 
 
-def is_adjacent_or_on(p1, p2):
-    return abs(p1[0] - p2[0]) + abs(p1[1] - p2[1]) <= 1
+def render_starter_picker(game: dict):
+    st.markdown("### 🗺️ Choose Your Buddy")
+    st.caption("Tap a button under a Pokémon to start your journey.")
+    cols = st.columns(4, gap="small")
+    for col, (name, info) in zip(cols, STARTERS.items()):
+        with col:
+            st.markdown(
+                f"""
+                <div style="background:#f8fafc;border:2px solid {info['color']};border-radius:14px;
+                padding:8px 6px;text-align:center;margin-bottom:6px;">
+                    <img src="{sprite_url(info['id'])}" style="width:100%;max-width:96px;height:96px;object-fit:contain;display:block;margin:0 auto;">
+                    <div style="font-weight:800;font-size:14px;color:#0f172a;margin-top:4px;">{info['emoji']} {name}</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            if st.button(f"Pick {name}", key=f"pick_{name}", use_container_width=True):
+                fresh = new_journey_state()
+                fresh["starter"] = name
+                fresh["started"] = True
+                fresh["msg"] = f"Find 3 🕊️, 1 🪨, 2 🐟, and 1 ⚡ to evolve {name}!"
+                st.session_state.journey = fresh
+                st.rerun()
+
+
+def render_map(game: dict, player_sprite: str, starter_emoji: str, evo_anim: bool):
+    pr, pc = game["pos"]
+    nearby = set(nearby_wild_positions(game))
+
+    cells_html = []
+    for r in range(GRID_SIZE):
+        for c in range(GRID_SIZE):
+            zone = ZONE_STYLES[zone_at((r, c))]
+            is_player = (r, c) == (pr, pc)
+            wild_kind = game["wild"].get((r, c))
+
+            if is_player:
+                cls = "player-sprite evo-burst" if evo_anim else "player-sprite"
+                content = (
+                    f'<img src="{player_sprite}" class="{cls}" '
+                    f'style="width:46px;height:46px;object-fit:contain;">'
+                )
+                border = "2.5px solid #2563eb"
+                bg = "#eff6ff"
+            elif wild_kind:
+                w = WILD_TYPES[wild_kind]
+                ring = "box-shadow:0 0 0 2px #ef4444 inset;" if (r, c) in nearby else ""
+                content = (
+                    f'<img src="{sprite_url(w["id"])}" '
+                    f'style="width:36px;height:36px;object-fit:contain;opacity:0.95;">'
+                    f'<span style="position:absolute;top:1px;right:2px;font-size:11px;">{w["emoji"]}</span>'
+                )
+                border = f"1.5px solid {zone['border']}"
+                bg = zone["bg"]
+                cells_html.append(
+                    f'<div style="position:relative;background:{bg};border:{border};{ring}'
+                    f'border-radius:10px;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;">'
+                    f"{content}</div>"
+                )
+                continue
+            else:
+                content = ""
+                border = f"1px solid {zone['border']}"
+                bg = zone["bg"]
+
+            cells_html.append(
+                f'<div style="position:relative;background:{bg};border:{border};'
+                f'border-radius:10px;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;">'
+                f"{content}</div>"
+            )
+
+    st.markdown(
+        f"""
+        <div style="display:grid;grid-template-columns:repeat({GRID_SIZE},1fr);gap:4px;
+        max-width:460px;margin:6px auto 8px auto;padding:8px;background:#ffffff;
+        border:2px solid #cbd5e1;border-radius:16px;">
+            {"".join(cells_html)}
+        </div>
+        <div style="text-align:center;font-size:12px;color:#475569;margin-bottom:6px;">
+            {starter_emoji} <b>You</b> (blue border) • 🪨 Rocky Hill • 💧 Pond • ⚡ Storm Peak • 🌿 Meadow
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_compact_dpad(game: dict):
+    """Keeps all 4 arrow buttons in one compact touch cluster."""
+    st.markdown('<div class="dpad-wrap">', unsafe_allow_html=True)
+
+    r1_l, r1_u, r1_r = st.columns([1, 1, 1], gap="small")
+    with r1_u:
+        if st.button("⬆️", key="go_up", use_container_width=True):
+            move_player(game, -1, 0)
+            st.rerun()
+
+    r2_l, r2_d, r2_r = st.columns([1, 1, 1], gap="small")
+    with r2_l:
+        if st.button("⬅️", key="go_left", use_container_width=True):
+            move_player(game, 0, -1)
+            st.rerun()
+    with r2_d:
+        if st.button("⬇️", key="go_down", use_container_width=True):
+            move_player(game, 1, 0)
+            st.rerun()
+    with r2_r:
+        if st.button("➡️", key="go_right", use_container_width=True):
+            move_player(game, 0, 1)
+            st.rerun()
+
+    st.markdown("</div>", unsafe_allow_html=True)
 
 
 def main():
-    init_game()
-    g = st.session_state.journey
+    init_state()
+    game = st.session_state.journey
 
     st.markdown(
         """
         <style>
-        @keyframes evoPulse {
-            0% { transform: scale(0.85); filter: brightness(2.2) drop-shadow(0 0 18px #fde047); }
-            40% { transform: scale(1.18) rotate(-6deg); filter: brightness(1.6) drop-shadow(0 0 26px #4ade80); }
-            70% { transform: scale(0.95) rotate(6deg); filter: brightness(2.0) drop-shadow(0 0 22px #60a5fa); }
+        @keyframes evoGlow {
+            0%   { transform: scale(0.75); filter: brightness(2.5) drop-shadow(0 0 18px #fde047); }
+            35%  { transform: scale(1.28) rotate(-8deg); filter: brightness(1.8) drop-shadow(0 0 28px #4ade80); }
+            70%  { transform: scale(0.92) rotate(8deg); filter: brightness(2.2) drop-shadow(0 0 24px #60a5fa); }
             100% { transform: scale(1); filter: brightness(1) drop-shadow(0 0 0 transparent); }
         }
-        .evo-anim { animation: evoPulse 1.1s ease-in-out 2; }
-        div.stButton > button.red-btn { background:#dc2626 !important; color:white !important; font-weight:800 !important; }
-        div.stButton > button.blue-btn { background:#2563eb !important; color:white !important; font-weight:800 !important; }
+        @keyframes stepHop {
+            0%   { transform: scale(0.84) translateY(3px); }
+            60%  { transform: scale(1.08) translateY(-2px); }
+            100% { transform: scale(1) translateY(0); }
+        }
+        .player-sprite { animation: stepHop 0.25s ease-out; }
+        .evo-burst     { animation: evoGlow 1.15s ease-in-out 2; }
+        .dpad-wrap { max-width: 240px; margin: 4px auto 8px auto; }
+        .dpad-wrap div.stButton > button {
+            min-height: 54px !important;
+            font-size: 24px !important;
+            padding: 4px !important;
+            border-radius: 12px !important;
+        }
+        div.stButton > button.btn-red  { background:#dc2626 !important; color:#ffffff !important; border:none !important; font-weight:800 !important; min-height: 50px !important; }
+        div.stButton > button.btn-blue { background:#2563eb !important; color:#ffffff !important; border:none !important; font-weight:800 !important; min-height: 50px !important; }
         </style>
         """,
         unsafe_allow_html=True,
     )
 
-    if not g["started"]:
-        st.title("🗺️ Choose Your Journey Buddy")
-        choice = st.radio("Starter", list(STARTERS.keys()), horizontal=True)
-        cols = st.columns(4)
-        for col, (name, info) in zip(cols, STARTERS.items()):
-            with col:
-                st.image(sprite_url(info["id"]), use_container_width=True)
-                st.caption(f"{info['emoji']} {name}")
-        if st.button("Start Walking!", type="primary", use_container_width=True):
-            g["starter"] = choice
-            g["started"] = True
-            g["pos"] = (3, 3)
-            g["counts"] = {k: 0 for k in GOAL}
-            g["wild"] = spawn_wild((3, 3))
-            g["evolved"] = False
-            g["msg"] = f"Find 3🕊️ 1🪨 2🐟 1⚡ to evolve {choice}!"
-            st.rerun()
+    if not game["started"]:
+        render_starter_picker(game)
         return
 
-    starter = STARTERS[g["starter"]]
-    cur_id = starter["evo_id"] if g["evolved"] else starter["id"]
-    cur_name = starter["evo_name"] if g["evolved"] else starter["starter"] if "starter" in starter else g["starter"]
+    starter = STARTERS[game["starter"]]
+    is_evo = game["evolved"]
+    cur_id = starter["evo_id"] if is_evo else starter["id"]
+    cur_name = starter["evo_name"] if is_evo else game["starter"]
+    evo_anim = bool(game["evo_anim"])
+    game["evo_anim"] = False
 
-    # Top status + recipe counters
-    c_img, c_info = st.columns([1, 2])
-    with c_img:
-        cls = "evo-anim" if g["evo_anim"] else ""
-        g["evo_anim"] = False
-        st.markdown(f'<div class="{cls}"><img src="{sprite_url(cur_id)}" style="width:120px;"></div>', unsafe_allow_html=True)
-    with c_info:
-        st.subheader(f"{starter['emoji']} {cur_name}")
-        st.info(g["msg"])
-        req_cols = st.columns(4)
-        for col, (k, target) in zip(req_cols, GOAL.items()):
-            w = WILD_TYPES[k]
-            col.metric(f"{w['emoji']} {w['name']}", f"{g['counts'][k]}/{target}")
+    if evo_anim:
+        st.balloons()
 
-    # Grid map
-    pr, pc = g["pos"]
-    grid_html = ['<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;max-width:420px;margin:8px auto;">']
-    for r in range(GRID_SIZE):
-        for c in range(GRID_SIZE):
-            if (r, c) == (pr, pc):
-                cell, bg = starter["emoji"], "#bbf7d0"
-            elif (r, c) in g["wild"]:
-                kind = g["wild"][(r, c)]
-                cell, bg = WILD_TYPES[kind]["emoji"], "#fef9c3"
-            else:
-                cell, bg = "🟩", "#dcfce7"
-            grid_html.append(
-                f'<div style="background:{bg};border-radius:8px;height:46px;display:flex;align-items:center;'
-                f'justify-content:center;font-size:22px;border:1px solid #86efac;">{cell}</div>'
-            )
-    grid_html.append("</div>")
-    st.markdown("".join(grid_html), unsafe_allow_html=True)
+    top_l, top_r = st.columns([1, 2.4], gap="small")
+    with top_l:
+        cls = "evo-burst" if evo_anim else ""
+        st.markdown(
+            f'<div style="text-align:center;background:#f8fafc;border:2px solid {starter["color"]};'
+            f'border-radius:14px;padding:6px;">'
+            f'<img src="{sprite_url(cur_id)}" class="{cls}" style="width:92px;height:92px;object-fit:contain;">'
+            f'<div style="font-weight:800;font-size:14px;">{starter["emoji"]} {cur_name}</div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+    with top_r:
+        st.info(f"💬 {game['msg']}")
+        q_cols = st.columns(4, gap="small")
+        for col, (kind, target) in zip(q_cols, GOAL.items()):
+            w = WILD_TYPES[kind]
+            col.metric(f"{w['emoji']} {w['name']}", f"{game['counts'][kind]}/{target}")
 
-    # Movement arrows
-    _, u, _ = st.columns([1, 1, 1])
-    with u:
-        move_up = st.button("⬆️", use_container_width=True)
-    l_col, d_col, r_col = st.columns([1, 1, 1])
-    with l_col:
-        move_left = st.button("⬅️", use_container_width=True)
-    with d_col:
-        move_down = st.button("⬇️", use_container_width=True)
-    with r_col:
-        move_right = st.button("➡️", use_container_width=True)
+    render_map(game, sprite_url(cur_id), starter["emoji"], evo_anim)
+    render_compact_dpad(game)
 
-    nr, nc = pr, pc
-    if move_up:
-        nr = max(0, pr - 1)
-    elif move_down:
-        nr = min(GRID_SIZE - 1, pr + 1)
-    elif move_left:
-        nc = max(0, pc - 1)
-    elif move_right:
-        nc = min(GRID_SIZE - 1, pc + 1)
-
-    if (nr, nc) != (pr, pc):
-        g["pos"] = (nr, nc)
-        nearby = [WILD_TYPES[k]["name"] for pos, k in g["wild"].items() if is_adjacent_or_on((nr, nc), pos)]
-        g["msg"] = f"Next to: {', '.join(nearby)}! Press 🔴 Train." if nearby else "Keep exploring!"
-        st.rerun()
-
-    # Red & Blue action buttons
-    red_col, blue_col = st.columns(2)
+    red_col, blue_col = st.columns(2, gap="small")
     with red_col:
-        st.markdown('<span class="red-btn"></span>', unsafe_allow_html=True)
-        train_clicked = st.button("🔴 TRAIN", use_container_width=True)
+        st.markdown('<span class="btn-red"></span>', unsafe_allow_html=True)
+        if st.button("🔴 Train", key="btn_train", use_container_width=True):
+            train_nearby(game)
+            st.rerun()
     with blue_col:
-        st.markdown('<span class="blue-btn"></span>', unsafe_allow_html=True)
-        cheer_clicked = st.button("🔵 CHEER / HINT", use_container_width=True)
+        st.markdown('<span class="btn-blue"></span>', unsafe_allow_html=True)
+        if st.button("🔵 Cheer / Hint", key="btn_cheer", use_container_width=True):
+            cheer_hint(game)
+            st.rerun()
 
-    if train_clicked:
-        targets = [pos for pos, k in g["wild"].items() if is_adjacent_or_on(g["pos"], pos)]
-        if not targets:
-            g["msg"] = "Walk next to a wild Pokémon (🟡) first!"
-        else:
-            pos = targets[0]
-            kind = g["wild"].pop(pos)
-            g["counts"][kind] = min(GOAL[kind], g["counts"][kind] + 1)
-            g["msg"] = f"Trained with {WILD_TYPES[kind]['name']}! ({g['counts'][kind]}/{GOAL[kind]})"
-            if all(g["counts"][k] >= GOAL[k] for k in GOAL) and not g["evolved"]:
-                g["evolved"] = True
-                g["evo_anim"] = True
-                g["msg"] = f"✨ WHOA! {g['starter']} evolved into {starter['evo_name']}!"
-                st.balloons()
-            if len(g["wild"]) < 4:
-                g["wild"].update(spawn_wild(g["pos"]))
-        st.rerun()
-
-    if cheer_clicked:
-        remaining = [f"{GOAL[k]-g['counts'][k]} {WILD_TYPES[k]['emoji']}" for k in GOAL if g["counts"][k] < GOAL[k]]
-        g["msg"] = "All evolved! 🎉" if not remaining else "Still need: " + ", ".join(remaining)
-        st.rerun()
-
-    if st.button("New Journey"):
-        del st.session_state.journey
+    if st.button("🔄 Pick Another Pokémon", key="reset_journey", use_container_width=True):
+        st.session_state.journey = new_journey_state()
         st.rerun()
 
 
