@@ -1,35 +1,43 @@
 import random
 
-GRID_SIZE = 7
+GRID_SIZE = 11
+START_POS = (5, 5)
 
 STARTERS = {
     "Bulbasaur": {
-        "id": 1,
-        "evo_id": 2,
-        "evo_name": "Ivysaur",
-        "emoji": "🌿",
+        "type_emoji": "🌿",
         "color": "#16a34a",
+        "stages": [
+            {"id": 1, "name": "Bulbasaur"},
+            {"id": 2, "name": "Ivysaur"},
+            {"id": 3, "name": "Venusaur"},
+        ],
     },
     "Charmander": {
-        "id": 4,
-        "evo_id": 5,
-        "evo_name": "Charmeleon",
-        "emoji": "🔥",
+        "type_emoji": "🔥",
         "color": "#ea580c",
+        "stages": [
+            {"id": 4, "name": "Charmander"},
+            {"id": 5, "name": "Charmeleon"},
+            {"id": 6, "name": "Charizard"},
+        ],
     },
     "Squirtle": {
-        "id": 7,
-        "evo_id": 8,
-        "evo_name": "Wartortle",
-        "emoji": "💧",
+        "type_emoji": "💧",
         "color": "#0284c7",
+        "stages": [
+            {"id": 7, "name": "Squirtle"},
+            {"id": 8, "name": "Wartortle"},
+            {"id": 9, "name": "Blastoise"},
+        ],
     },
     "Pikachu": {
-        "id": 25,
-        "evo_id": 26,
-        "evo_name": "Raichu",
-        "emoji": "⚡",
+        "type_emoji": "⚡",
         "color": "#ca8a04",
+        "stages": [
+            {"id": 25, "name": "Pikachu"},
+            {"id": 26, "name": "Raichu"},
+        ],
     },
 }
 
@@ -40,14 +48,23 @@ WILD_TYPES = {
     "zapdos": {"name": "Zapdos", "emoji": "⚡", "id": 145, "zone": "storm"},
 }
 
+SLEEP_TRAPS = {
+    "snorlax": {"name": "Snorlax", "emoji": "💤", "id": 143},
+    "gengar": {"name": "Gengar", "emoji": "👻", "id": 94},
+}
+
 GOAL = {"pidgey": 3, "geodude": 1, "magikarp": 2, "zapdos": 1}
 
 ZONE_STYLES = {
     "meadow": {"bg": "#dcfce7", "border": "#86efac", "label": "Meadow"},
-    "rock": {"bg": "#e7e5e4", "border": "#a8a29e", "label": "Rocky Hill"},
-    "water": {"bg": "#e0f2fe", "border": "#7dd3fc", "label": "Pond"},
-    "storm": {"bg": "#fef9c3", "border": "#fde047", "label": "Storm Peak"},
+    "rock": {"bg": "#e7e5e4", "border": "#a8a29e", "label": "Rocky Crags"},
+    "water": {"bg": "#e0f2fe", "border": "#7dd3fc", "label": "Lagoon"},
+    "storm": {"bg": "#fef9c3", "border": "#fde047", "label": "Storm Ridge"},
 }
+
+
+def total_maps_for(starter_name: str) -> int:
+    return len(STARTERS[starter_name]["stages"]) - 1
 
 
 def sprite_url(poke_id: int) -> str:
@@ -59,127 +76,177 @@ def sprite_url(poke_id: int) -> str:
 
 def zone_at(pos: tuple[int, int]) -> str:
     r, c = pos
-    if r <= 1 and c >= 4:
+    if r <= 3 and c >= 7:
         return "storm"
-    if r >= 4 and c <= 2:
+    if r >= 7 and c <= 3:
         return "water"
-    if r <= 2 and c <= 2:
+    if r <= 3 and c <= 3:
         return "rock"
     return "meadow"
 
 
-def zone_coords(zone: str) -> list[tuple[int, int]]:
-    return [
-        (r, c)
-        for r in range(GRID_SIZE)
-        for c in range(GRID_SIZE)
-        if zone_at((r, c)) == zone
-    ]
+def _build_scenery_and_pools(map_index: int) -> tuple[set[tuple[int, int]], set[tuple[int, int]]]:
+    if map_index == 0:
+        rocks = {(1, 1), (1, 2), (2, 1), (3, 2), (0, 4), (4, 1)}
+        waters = {(8, 1), (8, 2), (9, 1), (9, 2), (9, 3), (7, 0), (10, 2)}
+    else:
+        # Second map shifts the rock & water clusters slightly for a fresh route
+        rocks = {(0, 1), (1, 2), (2, 2), (3, 1), (2, 0), (4, 2)}
+        waters = {(7, 1), (8, 2), (8, 3), (9, 1), (10, 1), (10, 3), (6, 0)}
+
+    protected = {
+        START_POS,
+        (START_POS[0] - 1, START_POS[1]),
+        (START_POS[0] + 1, START_POS[1]),
+        (START_POS[0], START_POS[1] - 1),
+        (START_POS[0], START_POS[1] + 1),
+    }
+    rocks -= protected
+    waters -= protected
+    return rocks, waters
 
 
-def spawn_wild(player_pos: tuple[int, int], existing: dict | None = None) -> dict[tuple[int, int], str]:
-    spots = dict(existing or {})
-    occupied = set(spots.keys()) | {player_pos}
+def _populate_level(map_index: int = 0) -> dict:
     rng = random.Random()
+    rocks, waters = _build_scenery_and_pools(map_index)
+    blocked = rocks | waters | {START_POS}
 
-    desired = {
-        "pidgey": 3,
-        "geodude": 2,
-        "magikarp": 3,
-        "zapdos": 2,
-    }
-    for kind, target_count in desired.items():
-        current_count = sum(1 for v in spots.values() if v == kind)
-        needed = max(0, target_count - current_count)
-        zone = WILD_TYPES[kind]["zone"]
-        candidates = [p for p in zone_coords(zone) if p not in occupied]
-        if not candidates:
-            candidates = [
-                (r, c)
-                for r in range(GRID_SIZE)
-                for c in range(GRID_SIZE)
-                if (r, c) not in occupied
-            ]
-        rng.shuffle(candidates)
-        for pos in candidates[:needed]:
-            spots[pos] = kind
-            occupied.add(pos)
-    return spots
-
-
-def new_journey_state() -> dict:
-    start_pos = (3, 3)
-    return {
-        "starter": "Bulbasaur",
-        "started": False,
-        "pos": start_pos,
-        "counts": {k: 0 for k in GOAL},
-        "wild": spawn_wild(start_pos),
-        "evolved": False,
-        "evo_anim": False,
-        "last_move": None,
-        "msg": "Pick your buddy below to begin!",
-    }
-
-
-def is_adjacent_or_on(p1: tuple[int, int], p2: tuple[int, int]) -> bool:
-    return abs(p1[0] - p2[0]) + abs(p1[1] - p2[1]) <= 1
-
-
-def nearby_wild_positions(game: dict) -> list[tuple[int, int]]:
-    pos = game["pos"]
-    return [
-        w_pos
-        for w_pos in game["wild"]
-        if is_adjacent_or_on(pos, w_pos)
+    wild: dict[tuple[int, int], str] = {}
+    rock_pockets = [(1, 3), (2, 2), (3, 1), (0, 2), (2, 4), (3, 3)]
+    water_pockets = [(8, 0), (8, 3), (9, 0), (10, 1), (7, 2), (9, 3)]
+    storm_pockets = [(0, 8), (1, 9), (2, 7), (3, 9), (1, 7), (0, 6)]
+    meadow_pockets = [
+        (5, 2), (5, 8), (2, 5), (8, 5), (6, 4), (4, 6),
+        (6, 7), (4, 3), (9, 7), (3, 6), (7, 8), (5, 0),
     ]
+
+    def place_from(kind: str, pockets: list[tuple[int, int]], count: int):
+        avail = [p for p in pockets if p not in blocked and p not in wild]
+        rng.shuffle(avail)
+        for pos in avail[:count]:
+            wild[pos] = kind
+
+    place_from("geodude", rock_pockets, 3)
+    place_from("magikarp", water_pockets, 4)
+    place_from("zapdos", storm_pockets, 3)
+    place_from("pidgey", meadow_pockets, 6)
+
+    trap_candidates = [
+        (2, 3), (3, 3), (7, 3), (8, 4), (3, 7), (4, 8), (7, 7), (6, 9),
+    ]
+    trap_candidates = [p for p in trap_candidates if p not in blocked and p not in wild]
+    rng.shuffle(trap_candidates)
+
+    traps: dict[tuple[int, int], str] = {}
+    for kind, pos in zip(["snorlax", "gengar"], trap_candidates[:2]):
+        traps[pos] = kind
+
+    return {"rocks": rocks, "waters": waters, "wild": wild, "traps": traps}
+
+
+def new_journey_state(starter: str = "Bulbasaur", started: bool = False) -> dict:
+    layout = _populate_level(map_index=0)
+    stages = STARTERS[starter]["stages"]
+    maps_total = len(stages) - 1
+    return {
+        "starter": starter,
+        "started": started,
+        "stage_idx": 0,       # 0 = base, 1 = 1st evo, 2 = final evo
+        "maps_total": maps_total,
+        "completed": False,
+        "pos": START_POS,
+        "counts": {k: 0 for k in GOAL},
+        "rocks": layout["rocks"],
+        "waters": layout["waters"],
+        "wild": layout["wild"],
+        "traps": layout["traps"],
+        "evo_anim": False,
+        "sleep_anim": False,
+        "msg": (
+            f"Map 1/{maps_total}: Walk over 🕊️ 🪨 🐟 ⚡ to evolve "
+            f"{stages[0]['name']} → {stages[1]['name']}!"
+        ),
+    }
+
+
+def _reset_current_map(game: dict, sleep_reason: str | None = None) -> None:
+    map_idx = min(game["stage_idx"], max(0, game["maps_total"] - 1))
+    layout = _populate_level(map_index=map_idx)
+    game["pos"] = START_POS
+    game["counts"] = {k: 0 for k in GOAL}
+    game["rocks"] = layout["rocks"]
+    game["waters"] = layout["waters"]
+    game["wild"] = layout["wild"]
+    game["traps"] = layout["traps"]
+    game["evo_anim"] = False
+    game["sleep_anim"] = True
+    cur_name = STARTERS[game["starter"]]["stages"][game["stage_idx"]]["name"]
+    game["msg"] = sleep_reason or f"💤 {cur_name} fell asleep! Map restarted."
+
+
+def _touches_trap(pos: tuple[int, int], traps: dict[tuple[int, int], str]) -> str | None:
+    r, c = pos
+    for t_pos, kind in traps.items():
+        if abs(r - t_pos[0]) + abs(c - t_pos[1]) <= 1:
+            return kind
+    return None
 
 
 def move_player(game: dict, dr: int, dc: int) -> None:
+    if game["completed"]:
+        return
+
     r, c = game["pos"]
     nr = max(0, min(GRID_SIZE - 1, r + dr))
     nc = max(0, min(GRID_SIZE - 1, c + dc))
-    game["pos"] = (nr, nc)
-    game["last_move"] = (dr, dc)
+    candidate = (nr, nc)
 
-    nearby = [WILD_TYPES[game["wild"][p]]["name"] for p in nearby_wild_positions(game)]
-    if nearby:
-        game["msg"] = f"Right next to {', '.join(nearby)}! Press 🔴 Train."
-    else:
-        zone_name = ZONE_STYLES[zone_at((nr, nc))]["label"]
-        game["msg"] = f"Exploring {zone_name}. Keep walking!"
-
-
-def train_nearby(game: dict) -> None:
-    targets = nearby_wild_positions(game)
-    if not targets:
-        game["msg"] = "Walk next to a wild Pokémon first, then press 🔴 Train!"
+    if candidate in game["rocks"] or candidate in game["waters"]:
+        game["msg"] = "🪨💧 Blocked by rocks/water — steer around with the D-pad!"
         return
 
-    target_pos = targets[0]
-    kind = game["wild"].pop(target_pos)
-    info = WILD_TYPES[kind]
-    game["counts"][kind] = min(GOAL[kind], game["counts"][kind] + 1)
-    game["msg"] = f"Trained with {info['emoji']} {info['name']}! ({game['counts'][kind]}/{GOAL[kind]})"
+    game["pos"] = candidate
 
-    starter_name = game["starter"]
-    starter = STARTERS[starter_name]
-    if all(game["counts"][k] >= GOAL[k] for k in GOAL) and not game["evolved"]:
-        game["evolved"] = True
-        game["evo_anim"] = True
-        game["msg"] = f"✨ WHOA! {starter_name} evolved into {starter['evo_name']}!"
-
-    game["wild"] = spawn_wild(game["pos"], game["wild"])
-
-
-def cheer_hint(game: dict) -> None:
-    if game["evolved"]:
-        starter = STARTERS[game["starter"]]
-        game["msg"] = f"🎉 {starter['evo_name']} is all evolved! Keep exploring or start a new journey."
+    trap_kind = _touches_trap(candidate, game["traps"])
+    if trap_kind:
+        trap = SLEEP_TRAPS[trap_kind]
+        cur_name = STARTERS[game["starter"]]["stages"][game["stage_idx"]]["name"]
+        _reset_current_map(game, f"{trap['emoji']} {trap['name']} put {cur_name} to sleep! Map restarted!")
         return
-    missing = [
-        f"{GOAL[k] - game['counts'][k]} {WILD_TYPES[k]['emoji']} {WILD_TYPES[k]['name']}"
-        for k in GOAL
-        if game["counts"][k] < GOAL[k]
-    ]
-    game["msg"] = "Still need: " + ", ".join(missing)
+
+    if candidate in game["wild"]:
+        kind = game["wild"].pop(candidate)
+        info = WILD_TYPES[kind]
+        game["counts"][kind] = min(GOAL[kind], game["counts"][kind] + 1)
+        game["msg"] = f"Got {info['emoji']} {info['name']}! ({game['counts'][kind]}/{GOAL[kind]})"
+
+        stages = STARTERS[game["starter"]]["stages"]
+        if all(game["counts"][k] >= GOAL[k] for k in GOAL):
+            next_idx = game["stage_idx"] + 1
+            if next_idx < len(stages):
+                old_name = stages[game["stage_idx"]]["name"]
+                new_name = stages[next_idx]["name"]
+                game["stage_idx"] = next_idx
+                game["evo_anim"] = True
+
+                if next_idx < len(stages) - 1:
+                    # Advance to the next evolution map
+                    layout = _populate_level(map_index=next_idx)
+                    game["pos"] = START_POS
+                    game["counts"] = {k: 0 for k in GOAL}
+                    game["rocks"] = layout["rocks"]
+                    game["waters"] = layout["waters"]
+                    game["wild"] = layout["wild"]
+                    game["traps"] = layout["traps"]
+                    game["msg"] = (
+                        f"✨ {old_name} evolved into {new_name}! "
+                        f"Map {next_idx + 1}/{game['maps_total']}: evolve to {stages[next_idx + 1]['name']}!"
+                    )
+                else:
+                    # Final evolution reached
+                    game["completed"] = True
+                    game["msg"] = f"🏆✨ {old_name} evolved into {new_name}! Journey complete!"
+        return
+
+    zone_label = ZONE_STYLES[zone_at(candidate)]["label"]
+    game["msg"] = f"Roaming {zone_label} — keep dodging 💤 & 👻!"
