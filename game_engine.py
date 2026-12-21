@@ -90,7 +90,6 @@ def _build_scenery_and_pools(map_index: int) -> tuple[set[tuple[int, int]], set[
         rocks = {(1, 1), (1, 2), (2, 1), (3, 2), (0, 4), (4, 1)}
         waters = {(8, 1), (8, 2), (9, 1), (9, 2), (9, 3), (7, 0), (10, 2)}
     else:
-        # Second map shifts the rock & water clusters slightly for a fresh route
         rocks = {(0, 1), (1, 2), (2, 2), (3, 1), (2, 0), (4, 2)}
         waters = {(7, 1), (8, 2), (8, 3), (9, 1), (10, 1), (10, 3), (6, 0)}
 
@@ -145,13 +144,14 @@ def _populate_level(map_index: int = 0) -> dict:
 
 
 def new_journey_state(starter: str = "Bulbasaur", started: bool = False) -> dict:
+    safe_starter = starter if starter in STARTERS else "Bulbasaur"
     layout = _populate_level(map_index=0)
-    stages = STARTERS[starter]["stages"]
+    stages = STARTERS[safe_starter]["stages"]
     maps_total = len(stages) - 1
     return {
-        "starter": starter,
+        "starter": safe_starter,
         "started": started,
-        "stage_idx": 0,       # 0 = base, 1 = 1st evo, 2 = final evo
+        "stage_idx": 0,
         "maps_total": maps_total,
         "completed": False,
         "pos": START_POS,
@@ -230,7 +230,6 @@ def move_player(game: dict, dr: int, dc: int) -> None:
                 game["evo_anim"] = True
 
                 if next_idx < len(stages) - 1:
-                    # Advance to the next evolution map
                     layout = _populate_level(map_index=next_idx)
                     game["pos"] = START_POS
                     game["counts"] = {k: 0 for k in GOAL}
@@ -243,7 +242,6 @@ def move_player(game: dict, dr: int, dc: int) -> None:
                         f"Map {next_idx + 1}/{game['maps_total']}: evolve to {stages[next_idx + 1]['name']}!"
                     )
                 else:
-                    # Final evolution reached
                     game["completed"] = True
                     game["msg"] = f"🏆✨ {old_name} evolved into {new_name}! Journey complete!"
         return
