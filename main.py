@@ -15,9 +15,30 @@ from game_engine import (
 st.set_page_config(page_title="Pocket Journey", page_icon="🌿", layout="centered")
 
 
+def is_valid_journey(state: object) -> bool:
+    if not isinstance(state, dict):
+        return False
+    required = {"starter", "started", "stage_idx", "maps_total", "completed", "pos", "counts", "wild", "traps"}
+    return required.issubset(state.keys()) and state.get("starter") in STARTERS
+
+
 def init_state():
-    if "journey" not in st.session_state:
-        st.session_state.journey = new_journey_state()
+    if not is_valid_journey(st.session_state.get("journey")):
+        st.session_state.journey = new_journey_state(starter="Bulbasaur", started=False)
+
+
+def start_journey(starter_name: str) -> None:
+    fresh = new_journey_state(starter=starter_name, started=True)
+    fresh["starter"] = starter_name
+    fresh["started"] = True
+    fresh["stage_idx"] = 0
+    fresh["completed"] = False
+    st.session_state.picked_starter = starter_name
+    st.session_state.journey = fresh
+
+
+def return_home(starter_name: str) -> None:
+    st.session_state.journey = new_journey_state(starter=starter_name, started=False)
 
 
 def render_home_screen():
@@ -43,7 +64,7 @@ def render_home_screen():
                 unsafe_allow_html=True,
             )
             if st.button(f"{info['type_emoji']} Pick {name}", key=f"pick_{name}", use_container_width=True):
-                st.session_state.journey = new_journey_state(starter=name, started=True)
+                start_journey(name)
                 st.rerun()
 
 
@@ -62,7 +83,7 @@ def render_hud(game: dict, stage: dict, starter_info: dict, evo_anim: bool, slee
             f'</div>'
         )
 
-    map_num = min(game["stage_idx"] + 1, game["maps_total"])
+    map_num = min(game["stage_idx"] + 1, max(1, game["maps_total"]))
     st.markdown(
         f"""
         <div class="hud-sticky" style="background:#ffffff;border:2px solid {starter_info['color']};border-radius:14px;
@@ -254,7 +275,8 @@ def main():
         return
 
     starter_info = STARTERS[game["starter"]]
-    stage = starter_info["stages"][game["stage_idx"]]
+    stage_idx = min(game["stage_idx"], len(starter_info["stages"]) - 1)
+    stage = starter_info["stages"][stage_idx]
 
     evo_anim = bool(game["evo_anim"])
     sleep_anim = bool(game["sleep_anim"])
@@ -270,12 +292,12 @@ def main():
     if game["completed"]:
         st.success(f"🎉 {stage['name']} finished all {game['maps_total']} evolution map(s)!")
         if st.button("🏠 Back to Home Screen", type="primary", use_container_width=True):
-            st.session_state.journey = new_journey_state(starter=game["starter"], started=False)
+            return_home(game["starter"])
             st.rerun()
     else:
         render_dpad(game)
         if st.button("🏠 Home Screen", key="home_btn", use_container_width=True):
-            st.session_state.journey = new_journey_state(starter=game["starter"], started=False)
+            return_home(game["starter"])
             st.rerun()
 
 
