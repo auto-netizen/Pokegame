@@ -17,6 +17,36 @@ from game_engine import (
 
 st.set_page_config(page_title="Pocket Journey", page_icon="🌿", layout="centered")
 
+LEVEL_WILD_POOLS = [
+    {
+        "pidgey": {"name": "Pidgey", "emoji": "🕊️", "id": 16, "zone": "meadow"},
+        "geodude": {"name": "Geodude", "emoji": "🪨", "id": 74, "zone": "rock"},
+        "magikarp": {"name": "Magikarp", "emoji": "🐟", "id": 129, "zone": "water"},
+        "zapdos": {"name": "Zapdos", "emoji": "⚡", "id": 145, "zone": "storm"},
+    },
+    {
+        "beedrill": {"name": "Beedrill", "emoji": "🐝", "id": 15, "zone": "meadow"},
+        "graveler": {"name": "Graveler", "emoji": "⛰️", "id": 75, "zone": "rock"},
+        "goldeen": {"name": "Goldeen", "emoji": "🐠", "id": 118, "zone": "water"},
+        "electabuzz": {"name": "Electabuzz", "emoji": "🔌", "id": 125, "zone": "storm"},
+    },
+]
+
+# Total across all slots <= 5, and each individual slot <= 5
+LEVEL_GOALS = [
+    [
+        ("pidgey", 2),
+        ("geodude", 1),
+        ("magikarp", 1),
+        ("zapdos", 1),
+    ],
+    [
+        ("beedrill", 2),
+        ("graveler", 1),
+        ("goldeen", 1),
+    ],
+]
+
 
 def init_state() -> dict:
     journey = st.session_state.get("journey")
@@ -39,20 +69,36 @@ def build_canvas_payload(starter_name: str) -> dict:
     ]
 
     zone_grid = [[zone_at((r, c)) for c in range(GRID_SIZE)] for r in range(GRID_SIZE)]
-    wild_payload = {k: {**v, "sprite": sprite_url(v["id"])} for k, v in WILD_TYPES.items()}
+
+    wild_pools = []
+    for pool in LEVEL_WILD_POOLS:
+        wild_pools.append({k: {**v, "sprite": sprite_url(v["id"])} for k, v in pool.items()})
+
+    fallback_wild = {k: {**v, "sprite": sprite_url(v["id"])} for k, v in WILD_TYPES.items()}
     trap_payload = {k: {**v, "sprite": sprite_url(v["id"])} for k, v in SLEEP_TRAPS.items()}
+
+    # Clamp fallback goal so it also respects <= 5 per species and <= 5 total
+    clamped_goal = []
+    total_cap = 0
+    for k, v in GOAL.items():
+        allowed = max(0, min(5, int(v), 5 - total_cap))
+        if allowed > 0:
+            clamped_goal.append([k, allowed])
+            total_cap += allowed
 
     return {
         "starter_name": starter_name,
         "type_emoji": info["type_emoji"],
         "color": info["color"],
         "grid_size": GRID_SIZE,
-        "goal": GOAL,
+        "level_goals": LEVEL_GOALS,
+        "fallback_goal": clamped_goal or [["pidgey", 3], ["magikarp", 2]],
         "maps_total": total_maps_for(starter_name),
         "stages": stages,
         "zone_grid": zone_grid,
         "zone_styles": ZONE_STYLES,
-        "wild_types": wild_payload,
+        "wild_pools": wild_pools,
+        "fallback_wild": fallback_wild,
         "sleep_traps": trap_payload,
     }
 
@@ -119,7 +165,7 @@ def render_canvas_game(starter_name: str) -> None:
         .hud-msg {{ font-size: 12px; color: #334155; }}
         .goals {{
           display: grid;
-          grid-template-columns: repeat(4, 1fr);
+          grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
           gap: 6px;
         }}
         .goal-chip {{
@@ -294,8 +340,27 @@ def render_canvas_game(starter_name: str) -> None:
         }}
 
         CFG.stages.forEach(s => loadImg(s.sprite));
-        Object.values(CFG.wild_types).forEach(w => loadImg(w.sprite));
+        CFG.wild_pools.forEach(pool => Object.values(pool).forEach(w => loadImg(w.sprite)));
+        Object.values(CFG.fallback_wild).forEach(w => loadImg(w.sprite));
         Object.values(CFG.sleep_traps).forEach(t => loadImg(t.sprite));
+
+        function wildPoolForMap(mapIdx) {{
+          return CFG.wild_pools[mapIdx % CFG.wild_pools.length] || CFG.fallback_wild;
+        }}
+
+        function goalForMap(mapIdx) {{
+          const raw = CFG.level_goals[mapIdx % CFG.level_goals.length] || CFG.fallback_goal;
+          const clamped = [];
+          let total = 0;
+          for (const [kind, target] of raw) {{
+            const perKind = Math.max(0, Math.min(5, Number(target) || 0, 5 - total));
+            if (perKind > 0) {{
+              clamped.push([kind, perKind]);
+              total += perKind;
+            }}
+          }}
+          return clamped.length ? clamped : CFG.fallback_goal;
+        }}
 
         function sceneryForMap(mapIdx) {{
           const protect = new Set([
@@ -316,35 +381,33 @@ def render_canvas_game(starter_name: str) -> None:
           return {{ rocks, waters }};
         }}
 
+        function trapHaloSet(traps) {{
+          const halo = new Set();
+          for (const key of Object.keys(traps)) {{
+            const [tr, tc] = key.split(",").map(Number);
+            for (let dr = -1; dr <= 1; dr++) {{
+              for (let dc = -1; dc <= 1; dc++) {{
+                if (Math.abs(dr) + Math.abs(dc) <= 1) {{
+                  const rr = tr + dr, cc = tc + dc;
+                  if (rr >= 0 && rr < N && cc >= 0 && cc < N) {{
+                    halo.add(`${{rr}},${{cc}}`);
+                  }}
+                }}
+              }}
+            }}
+          }}
+          return halo;
+        }}
+
         function populateLevel(mapIdx) {{
           const {{ rocks, waters }} = sceneryForMap(mapIdx);
-          const blocked = new Set([...rocks, "5,5"]);
-          const wild = {{}};
-
-          const pockets = {{
-            geodude: [[1,3],[2,2],[3,1],[0,2],[2,4],[3,3]],
-            magikarp: [[8,0],[8,1],[9,0],[10,1],[7,2],[9,1]],
-            zapdos: [[0,8],[1,9],[2,7],[3,9],[1,7],[0,6]],
-            pidgey: [[5,2],[5,8],[2,5],[8,5],[6,4],[4,6],[6,7],[4,3],[9,7],[3,6],[7,8],[5,0]]
-          }};
-          const counts = {{ geodude: 3, magikarp: 4, zapdos: 3, pidgey: 6 }};
-
-          Object.entries(counts).forEach(([kind, target]) => {{
-            const list = pockets[kind].filter(([r,c]) => {{
-              const key = `${{r}},${{c}}`;
-              return !blocked.has(key) && !wild[key];
-            }});
-            for (let i = list.length - 1; i > 0; i--) {{
-              const j = Math.floor(Math.random() * (i + 1));
-              [list[i], list[j]] = [list[j], list[i]];
-            }}
-            list.slice(0, target).forEach(([r,c]) => {{ wild[`${{r}},${{c}}`] = kind; }});
-          }});
+          const pool = wildPoolForMap(mapIdx);
+          const goalList = goalForMap(mapIdx);
 
           const trapSpots = [[2,3],[3,3],[7,3],[8,4],[3,7],[4,8],[7,7],[6,9]]
             .filter(([r,c]) => {{
               const key = `${{r}},${{c}}`;
-              return !blocked.has(key) && !wild[key];
+              return !rocks.has(key) && key !== "5,5";
             }});
           for (let i = trapSpots.length - 1; i > 0; i--) {{
             const j = Math.floor(Math.random() * (i + 1));
@@ -354,26 +417,70 @@ def render_canvas_game(starter_name: str) -> None:
           if (trapSpots[0]) traps[`${{trapSpots[0][0]}},${{trapSpots[0][1]}}`] = "snorlax";
           if (trapSpots[1]) traps[`${{trapSpots[1][0]}},${{trapSpots[1][1]}}`] = "gengar";
 
-          return {{ rocks, waters, wild, traps }};
+          // Keep wild Pokémon strictly outside purple trap tiles AND their 1-tile halos
+          const forbidden = new Set([...rocks, "5,5", ...trapHaloSet(traps)]);
+          const wild = {{}};
+          const counts = {{}};
+
+          const allOpenTiles = [];
+          for (let r = 0; r < N; r++) {{
+            for (let c = 0; c < N; c++) {{
+              const key = `${{r}},${{c}}`;
+              if (!forbidden.has(key)) allOpenTiles.push([r, c, key]);
+            }}
+          }}
+
+          for (const [kind, target] of goalList) {{
+            counts[kind] = 0;
+            const info = pool[kind] || CFG.fallback_wild[kind];
+            const preferredZone = info ? info.zone : null;
+
+            const matching = allOpenTiles.filter(([r, c, key]) =>
+              !wild[key] && preferredZone && CFG.zone_grid[r][c] === preferredZone
+            );
+            const fallbackTiles = allOpenTiles.filter(([_, __, key]) => !wild[key]);
+            const candidates = matching.length >= target ? matching : fallbackTiles;
+
+            for (let i = candidates.length - 1; i > 0; i--) {{
+              const j = Math.floor(Math.random() * (i + 1));
+              [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+            }}
+            candidates.slice(0, target).forEach(([_, __, key]) => {{
+              wild[key] = kind;
+            }});
+          }}
+
+          return {{ rocks, waters, wild, traps, goalList, counts }};
         }}
 
+        const initialLevel = populateLevel(0);
         let state = {{
           stageIdx: 0,
           evolving: false,
           completed: false,
           pos: [...START],
           renderPos: [...START],
-          counts: {{ pidgey: 0, geodude: 0, magikarp: 0, zapdos: 0 }},
-          ...populateLevel(0),
+          rocks: initialLevel.rocks,
+          waters: initialLevel.waters,
+          wild: initialLevel.wild,
+          traps: initialLevel.traps,
+          goalList: initialLevel.goalList,
+          counts: initialLevel.counts,
           particles: [],
           popups: [],
           evoFlash: 0,
           sleepFlash: 0,
-          msg: `Map 1/${{CFG.maps_total}}: Walk over 🕊️ 🪨 🐟 ⚡ to evolve ${{CFG.stages[0].name}} → ${{CFG.stages[1].name}}!`
+          msg: `Map 1/${{CFG.maps_total}}: Walk over the target Pokémon to evolve ${{CFG.stages[0].name}} → ${{CFG.stages[1].name}}!`
         }};
 
         function requestHomeScreen() {{
-          window.parent.postMessage({{ type: "POCKET_JOURNEY_HOME" }}, "*");
+          try {{
+            const parentUrl = new URL(window.parent.location.href);
+            parentUrl.searchParams.set("go_home", "1");
+            window.parent.location.replace(parentUrl.toString());
+          }} catch (e) {{
+            window.parent.postMessage({{ type: "POCKET_JOURNEY_HOME" }}, "*");
+          }}
         }}
 
         function playEvolutionSequence(oldStage, newStage, isFinal) {{
@@ -452,11 +559,12 @@ def render_canvas_game(starter_name: str) -> None:
           const mapIdx = Math.min(state.stageIdx, Math.max(0, CFG.maps_total - 1));
           const fresh = populateLevel(mapIdx);
           state.pos = [...START];
-          state.counts = {{ pidgey: 0, geodude: 0, magikarp: 0, zapdos: 0 }};
           state.rocks = fresh.rocks;
           state.waters = fresh.waters;
           state.wild = fresh.wild;
           state.traps = fresh.traps;
+          state.goalList = fresh.goalList;
+          state.counts = fresh.counts;
           state.sleepFlash = 1.0;
           state.msg = reason;
           spawnBurst(START[0], START[1], "#c026d3", 18);
@@ -488,14 +596,16 @@ def render_canvas_game(starter_name: str) -> None:
           if (state.wild[key]) {{
             const kind = state.wild[key];
             delete state.wild[key];
-            const target = CFG.goal[kind];
-            state.counts[kind] = Math.min(target, state.counts[kind] + 1);
-            const w = CFG.wild_types[kind];
+            const goalMap = Object.fromEntries(state.goalList);
+            const target = goalMap[kind] || 1;
+            state.counts[kind] = Math.min(target, (state.counts[kind] || 0) + 1);
+            const pool = wildPoolForMap(state.stageIdx);
+            const w = pool[kind] || CFG.fallback_wild[kind];
             state.msg = `Got ${{w.emoji}} ${{w.name}} (${{state.counts[kind]}}/${{target}})`;
             state.popups.push({{ r: nr, c: nc, text: `+1 ${{w.emoji}}`, life: 1.0 }});
             spawnBurst(nr, nc, "#22c55e", 10);
 
-            const allDone = Object.entries(CFG.goal).every(([k, g]) => state.counts[k] >= g);
+            const allDone = state.goalList.every(([k, g]) => (state.counts[k] || 0) >= g);
             if (allDone) {{
               const nextIdx = state.stageIdx + 1;
               if (nextIdx < CFG.stages.length) {{
@@ -510,11 +620,12 @@ def render_canvas_game(starter_name: str) -> None:
                   const fresh = populateLevel(nextIdx);
                   state.pos = [...START];
                   state.renderPos = [...START];
-                  state.counts = {{ pidgey: 0, geodude: 0, magikarp: 0, zapdos: 0 }};
                   state.rocks = fresh.rocks;
                   state.waters = fresh.waters;
                   state.wild = fresh.wild;
                   state.traps = fresh.traps;
+                  state.goalList = fresh.goalList;
+                  state.counts = fresh.counts;
                   state.msg = `Map ${{nextIdx + 1}}/${{CFG.maps_total}}: evolve ${{newStage.name}} → ${{CFG.stages[nextIdx + 1].name}}!`;
                 }} else {{
                   state.completed = true;
@@ -536,6 +647,7 @@ def render_canvas_game(starter_name: str) -> None:
 
         function updateHud() {{
           const stage = CFG.stages[Math.min(state.stageIdx, CFG.stages.length - 1)];
+          const pool = wildPoolForMap(state.stageIdx);
           document.getElementById("hud").style.borderColor = CFG.color;
           document.getElementById("hudImg").src = stage.sprite;
           const mapNum = Math.min(state.stageIdx + 1, Math.max(1, CFG.maps_total));
@@ -544,8 +656,8 @@ def render_canvas_game(starter_name: str) -> None:
           document.getElementById("hudMsg").textContent = state.msg;
 
           const goalsEl = document.getElementById("goals");
-          goalsEl.innerHTML = Object.entries(CFG.goal).map(([kind, target]) => {{
-            const w = CFG.wild_types[kind];
+          goalsEl.innerHTML = state.goalList.map(([kind, target]) => {{
+            const w = pool[kind] || CFG.fallback_wild[kind];
             const got = state.counts[kind] || 0;
             const cls = got >= target ? "goal-chip done" : "goal-chip";
             return `<div class="${{cls}}">${{w.emoji}} ${{got}}/${{target}}</div>`;
@@ -586,20 +698,16 @@ def render_canvas_game(starter_name: str) -> None:
             }}
           }}
 
-          Object.keys(state.traps).forEach(key => {{
-            const [tr, tc] = key.split(",").map(Number);
+          const halo = trapHaloSet(state.traps);
+          halo.forEach(key => {{
+            const [rr, cc] = key.split(",").map(Number);
             const pulse = 0.22 + 0.12 * Math.sin(t * 2);
             ctx.fillStyle = `rgba(192, 38, 211, ${{pulse}})`;
-            for (let dr = -1; dr <= 1; dr++) {{
-              for (let dc = -1; dc <= 1; dc++) {{
-                if (Math.abs(dr) + Math.abs(dc) <= 1) {{
-                  const rr = tr + dr, cc = tc + dc;
-                  if (rr >= 0 && rr < N && cc >= 0 && cc < N) {{
-                    ctx.fillRect(cc * cell + 2, rr * cell + 2, cell - 4, cell - 4);
-                  }}
-                }}
-              }}
-            }}
+            ctx.fillRect(cc * cell + 2, rr * cell + 2, cell - 4, cell - 4);
+          }});
+
+          Object.keys(state.traps).forEach(key => {{
+            const [tr, tc] = key.split(",").map(Number);
             const trap = CFG.sleep_traps[state.traps[key]];
             const im = loadImg(trap.sprite);
             if (im.complete) {{
@@ -607,9 +715,10 @@ def render_canvas_game(starter_name: str) -> None:
             }}
           }});
 
+          const pool = wildPoolForMap(state.stageIdx);
           Object.entries(state.wild).forEach(([key, kind]) => {{
             const [wr, wc] = key.split(",").map(Number);
-            const w = CFG.wild_types[kind];
+            const w = pool[kind] || CFG.fallback_wild[kind];
             const im = loadImg(w.sprite);
             const bob = Math.sin(t + wr + wc) * 2;
             if (im.complete) {{
@@ -695,7 +804,6 @@ def main() -> None:
     starter_name = game["starter"]
     render_canvas_game(starter_name)
 
-    # Listen for final-evolution completion from the iframe via query-param fallback or button
     if st.button("Home Screen", key="home_btn", use_container_width=True):
         st.session_state.journey = new_journey_state(starter=starter_name, started=False)
         st.rerun()
