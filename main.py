@@ -28,30 +28,19 @@ def init_state() -> dict:
 
 def build_canvas_payload(starter_name: str) -> dict:
     info = STARTERS[starter_name]
-    stages = []
-    for idx, stage in enumerate(info["stages"]):
-        stages.append(
-            {
-                "id": stage["id"],
-                "name": stage["name"],
-                "sprite": sprite_url(stage["id"]),
-                "map_index": min(idx, max(0, len(info["stages"]) - 2)),
-            }
-        )
-
-    zone_grid = [
-        [zone_at((r, c)) for c in range(GRID_SIZE)]
-        for r in range(GRID_SIZE)
+    stages = [
+        {
+            "id": stage["id"],
+            "name": stage["name"],
+            "sprite": sprite_url(stage["id"]),
+            "map_index": min(idx, max(0, len(info["stages"]) - 2)),
+        }
+        for idx, stage in enumerate(info["stages"])
     ]
 
-    wild_payload = {
-        k: {**v, "sprite": sprite_url(v["id"])}
-        for k, v in WILD_TYPES.items()
-    }
-    trap_payload = {
-        k: {**v, "sprite": sprite_url(v["id"])}
-        for k, v in SLEEP_TRAPS.items()
-    }
+    zone_grid = [[zone_at((r, c)) for c in range(GRID_SIZE)] for r in range(GRID_SIZE)]
+    wild_payload = {k: {**v, "sprite": sprite_url(v["id"])} for k, v in WILD_TYPES.items()}
+    trap_payload = {k: {**v, "sprite": sprite_url(v["id"])} for k, v in SLEEP_TRAPS.items()}
 
     return {
         "starter_name": starter_name,
@@ -144,6 +133,7 @@ def render_canvas_game(starter_name: str) -> None:
         }}
         .goal-chip.done {{ background: #bbf7d0; border-color: #22c55e; }}
         .canvas-wrap {{
+          position: relative;
           width: 100%;
           max-width: 520px;
           margin: 0 auto 10px auto;
@@ -156,6 +146,75 @@ def render_canvas_game(starter_name: str) -> None:
           display: block;
           width: 100%;
           height: auto;
+        }}
+        .evo-overlay {{
+          display: none;
+          position: absolute;
+          inset: 0;
+          background: radial-gradient(circle, #1e293b 0%, #020617 100%);
+          z-index: 20;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          color: #ffffff;
+          text-align: center;
+          padding: 18px;
+        }}
+        .evo-overlay.active {{ display: flex; }}
+        .evo-stage {{
+          position: relative;
+          width: 220px;
+          height: 220px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          margin-bottom: 12px;
+        }}
+        .evo-rings {{
+          position: absolute;
+          inset: 8px;
+          border-radius: 50%;
+          background: repeating-conic-gradient(
+            from 0deg,
+            rgba(250, 204, 21, 0.35) 0deg 15deg,
+            transparent 15deg 30deg
+          );
+          animation: spinRays 2.4s linear infinite;
+        }}
+        .evo-sprite {{
+          position: relative;
+          z-index: 2;
+          width: 170px;
+          height: 170px;
+          object-fit: contain;
+          transition: transform 0.25s ease, filter 0.25s ease;
+        }}
+        .evo-sprite.silhouette {{
+          filter: brightness(0) invert(1) drop-shadow(0 0 18px #fef08a);
+        }}
+        .evo-sprite.pulse {{
+          transform: scale(1.18);
+          filter: brightness(2.6) drop-shadow(0 0 28px #fde047);
+        }}
+        .evo-sprite.revealed {{
+          transform: scale(1.08);
+          filter: brightness(1) drop-shadow(0 0 26px #4ade80);
+        }}
+        .evo-caption {{
+          font-size: 20px;
+          font-weight: 900;
+          letter-spacing: 0.3px;
+          text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+        }}
+        .evo-sub {{
+          font-size: 13px;
+          color: #fde047;
+          margin-top: 6px;
+          min-height: 18px;
+        }}
+        @keyframes spinRays {{
+          from {{ transform: rotate(0deg); }}
+          to {{ transform: rotate(360deg); }}
         }}
         .dpad {{
           display: grid;
@@ -179,17 +238,6 @@ def render_canvas_game(starter_name: str) -> None:
           background: #e2e8f0;
         }}
         .empty {{ visibility: hidden; pointer-events: none; }}
-        .banner {{
-          display: none;
-          text-align: center;
-          background: #dcfce7;
-          border: 2px solid #16a34a;
-          color: #14532d;
-          padding: 10px;
-          border-radius: 12px;
-          font-weight: 800;
-          margin-top: 8px;
-        }}
       </style>
     </head>
     <body>
@@ -206,6 +254,14 @@ def render_canvas_game(starter_name: str) -> None:
 
       <div class="canvas-wrap">
         <canvas id="gameCanvas" width="550" height="550"></canvas>
+        <div class="evo-overlay" id="evoOverlay">
+          <div class="evo-stage">
+            <div class="evo-rings"></div>
+            <img id="evoImg" class="evo-sprite silhouette" alt="evolving">
+          </div>
+          <div class="evo-caption" id="evoCaption"></div>
+          <div class="evo-sub" id="evoSub"></div>
+        </div>
       </div>
 
       <div class="dpad" id="dpad">
@@ -216,8 +272,6 @@ def render_canvas_game(starter_name: str) -> None:
         <button id="btnDown" aria-label="Down">⬇️</button>
         <button id="btnRight" aria-label="Right">➡️</button>
       </div>
-
-      <div class="banner" id="doneBanner"></div>
 
       <script>
         const CFG = {payload_json};
@@ -245,7 +299,8 @@ def render_canvas_game(starter_name: str) -> None:
 
         function sceneryForMap(mapIdx) {{
           const protect = new Set([
-            "5,5", "4,5", "6,5", "5,4", "5,6"
+            "5,5", "4,5", "6,5", "5,4", "5,6",
+            "7,1", "8,1", "8,2", "9,1", "10,1", "10,2"
           ]);
           const rocks = new Set(
             mapIdx === 0
@@ -254,8 +309,8 @@ def render_canvas_game(starter_name: str) -> None:
           );
           const waters = new Set(
             mapIdx === 0
-              ? ["8,1","8,2","9,1","9,2","9,3","7,0","10,2"]
-              : ["7,1","8,2","8,3","9,1","10,1","10,3","6,0"]
+              ? ["8,2","9,2","9,3","10,3"]
+              : ["8,3","9,2","10,3","7,3"]
           );
           protect.forEach(k => {{ rocks.delete(k); waters.delete(k); }});
           return {{ rocks, waters }};
@@ -263,12 +318,12 @@ def render_canvas_game(starter_name: str) -> None:
 
         function populateLevel(mapIdx) {{
           const {{ rocks, waters }} = sceneryForMap(mapIdx);
-          const blocked = new Set([...rocks, ...waters, "5,5"]);
+          const blocked = new Set([...rocks, "5,5"]);
           const wild = {{}};
 
           const pockets = {{
             geodude: [[1,3],[2,2],[3,1],[0,2],[2,4],[3,3]],
-            magikarp: [[8,0],[8,3],[9,0],[10,1],[7,2],[9,3]],
+            magikarp: [[8,0],[8,1],[9,0],[10,1],[7,2],[9,1]],
             zapdos: [[0,8],[1,9],[2,7],[3,9],[1,7],[0,6]],
             pidgey: [[5,2],[5,8],[2,5],[8,5],[6,4],[4,6],[6,7],[4,3],[9,7],[3,6],[7,8],[5,0]]
           }};
@@ -304,6 +359,7 @@ def render_canvas_game(starter_name: str) -> None:
 
         let state = {{
           stageIdx: 0,
+          evolving: false,
           completed: false,
           pos: [...START],
           renderPos: [...START],
@@ -315,6 +371,58 @@ def render_canvas_game(starter_name: str) -> None:
           sleepFlash: 0,
           msg: `Map 1/${{CFG.maps_total}}: Walk over 🕊️ 🪨 🐟 ⚡ to evolve ${{CFG.stages[0].name}} → ${{CFG.stages[1].name}}!`
         }};
+
+        function requestHomeScreen() {{
+          window.parent.postMessage({{ type: "POCKET_JOURNEY_HOME" }}, "*");
+        }}
+
+        function playEvolutionSequence(oldStage, newStage, isFinal) {{
+          state.evolving = true;
+          const overlay = document.getElementById("evoOverlay");
+          const evoImg = document.getElementById("evoImg");
+          const caption = document.getElementById("evoCaption");
+          const sub = document.getElementById("evoSub");
+
+          overlay.classList.add("active");
+          evoImg.src = oldStage.sprite;
+          evoImg.className = "evo-sprite silhouette";
+          caption.textContent = `What? ${{oldStage.name}} is evolving!`;
+          sub.textContent = "";
+
+          const steps = [
+            {{ delay: 450,  sprite: newStage.sprite, pulse: true  }},
+            {{ delay: 900,  sprite: oldStage.sprite, pulse: false }},
+            {{ delay: 1350, sprite: newStage.sprite, pulse: true  }},
+            {{ delay: 1800, sprite: oldStage.sprite, pulse: false }},
+            {{ delay: 2200, sprite: newStage.sprite, pulse: true  }},
+            {{ delay: 2550, sprite: newStage.sprite, pulse: true  }},
+          ];
+
+          steps.forEach(s => {{
+            setTimeout(() => {{
+              evoImg.src = s.sprite;
+              evoImg.className = s.pulse ? "evo-sprite silhouette pulse" : "evo-sprite silhouette";
+            }}, s.delay);
+          }});
+
+          setTimeout(() => {{
+            evoImg.src = newStage.sprite;
+            evoImg.className = "evo-sprite revealed";
+            caption.textContent = `🎉 ${{oldStage.name}} evolved into ${{newStage.name}}!`;
+            sub.textContent = isFinal
+              ? "Final evolution complete! Returning to Home Screen..."
+              : "Get ready for the next map!";
+          }}, 2950);
+
+          setTimeout(() => {{
+            overlay.classList.remove("active");
+            state.evolving = false;
+            updateHud();
+            if (isFinal) {{
+              requestHomeScreen();
+            }}
+          }}, isFinal ? 4650 : 3850);
+        }}
 
         function touchesTrap(r, c) {{
           for (const [key, kind] of Object.entries(state.traps)) {{
@@ -355,13 +463,13 @@ def render_canvas_game(starter_name: str) -> None:
         }}
 
         function step(dr, dc) {{
-          if (state.completed) return;
+          if (state.completed || state.evolving) return;
           const nr = Math.max(0, Math.min(N - 1, state.pos[0] + dr));
           const nc = Math.max(0, Math.min(N - 1, state.pos[1] + dc));
           const key = `${{nr}},${{nc}}`;
 
-          if (state.rocks.has(key) || state.waters.has(key)) {{
-            state.msg = "🪨💧 Rocks & water block that tile — steer around!";
+          if (state.rocks.has(key)) {{
+            state.msg = "🪨 Rocks block that tile — steer around!";
             updateHud();
             return;
           }}
@@ -391,34 +499,37 @@ def render_canvas_game(starter_name: str) -> None:
             if (allDone) {{
               const nextIdx = state.stageIdx + 1;
               if (nextIdx < CFG.stages.length) {{
-                const oldName = CFG.stages[state.stageIdx].name;
-                const newName = CFG.stages[nextIdx].name;
+                const oldStage = CFG.stages[state.stageIdx];
+                const newStage = CFG.stages[nextIdx];
+                const isFinal = nextIdx === CFG.stages.length - 1;
                 state.stageIdx = nextIdx;
                 state.evoFlash = 1.4;
                 spawnBurst(nr, nc, "#facc15", 45);
 
-                if (nextIdx < CFG.stages.length - 1) {{
+                if (!isFinal) {{
                   const fresh = populateLevel(nextIdx);
                   state.pos = [...START];
+                  state.renderPos = [...START];
                   state.counts = {{ pidgey: 0, geodude: 0, magikarp: 0, zapdos: 0 }};
                   state.rocks = fresh.rocks;
                   state.waters = fresh.waters;
                   state.wild = fresh.wild;
                   state.traps = fresh.traps;
-                  state.msg = `✨ ${{oldName}} evolved into ${{newName}}! Map ${{nextIdx + 1}}/${{CFG.maps_total}}!`;
+                  state.msg = `Map ${{nextIdx + 1}}/${{CFG.maps_total}}: evolve ${{newStage.name}} → ${{CFG.stages[nextIdx + 1].name}}!`;
                 }} else {{
                   state.completed = true;
-                  state.msg = `🏆 ${{oldName}} evolved into ${{newName}}! Journey complete!`;
-                  document.getElementById("dpad").style.display = "none";
-                  const banner = document.getElementById("doneBanner");
-                  banner.style.display = "block";
-                  banner.textContent = `🎉 ${{newName}} finished all ${{CFG.maps_total}} map(s)! Tap Home Screen below to pick again.`;
+                  state.msg = `🏆 ${{newStage.name}} reached final evolution!`;
                 }}
+
+                updateHud();
+                playEvolutionSequence(oldStage, newStage, isFinal);
+                return;
               }}
             }}
           }} else {{
             const zKey = CFG.zone_grid[nr][nc];
-            state.msg = `Roaming ${{CFG.zone_styles[zKey].label}} — dodge 💤 & 👻!`;
+            const splash = state.waters.has(key) ? " (splashing in water!)" : "";
+            state.msg = `Roaming ${{CFG.zone_styles[zKey].label}}${{splash}} — dodge 💤 & 👻!`;
           }}
           updateHud();
         }}
@@ -475,7 +586,6 @@ def render_canvas_game(starter_name: str) -> None:
             }}
           }}
 
-          // Glowing sleep-trap radius (1 tile)
           Object.keys(state.traps).forEach(key => {{
             const [tr, tc] = key.split(",").map(Number);
             const pulse = 0.22 + 0.12 * Math.sin(t * 2);
@@ -497,7 +607,6 @@ def render_canvas_game(starter_name: str) -> None:
             }}
           }});
 
-          // Wild sprites
           Object.entries(state.wild).forEach(([key, kind]) => {{
             const [wr, wc] = key.split(",").map(Number);
             const w = CFG.wild_types[kind];
@@ -508,7 +617,6 @@ def render_canvas_game(starter_name: str) -> None:
             }}
           }});
 
-          // Smooth player movement
           state.renderPos[0] += (state.pos[0] - state.renderPos[0]) * 0.35;
           state.renderPos[1] += (state.pos[1] - state.renderPos[1]) * 0.35;
 
@@ -537,7 +645,6 @@ def render_canvas_game(starter_name: str) -> None:
           }}
           ctx.restore();
 
-          // Particles
           state.particles = state.particles.filter(p => {{
             p.x += p.vx; p.y += p.vy; p.life -= 0.03;
             if (p.life <= 0) return false;
@@ -550,7 +657,6 @@ def render_canvas_game(starter_name: str) -> None:
             return true;
           }});
 
-          // Floating popups
           state.popups = state.popups.filter(pop => {{
             pop.r -= 0.025; pop.life -= 0.03;
             if (pop.life <= 0) return false;
@@ -589,7 +695,13 @@ def main() -> None:
     starter_name = game["starter"]
     render_canvas_game(starter_name)
 
+    # Listen for final-evolution completion from the iframe via query-param fallback or button
     if st.button("Home Screen", key="home_btn", use_container_width=True):
+        st.session_state.journey = new_journey_state(starter=starter_name, started=False)
+        st.rerun()
+
+    if st.query_params.get("go_home") == "1":
+        st.query_params.clear()
         st.session_state.journey = new_journey_state(starter=starter_name, started=False)
         st.rerun()
 
