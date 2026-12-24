@@ -3,19 +3,7 @@ import json
 import streamlit as st
 import streamlit.components.v1 as components
 
-from game_engine import (
-    GOAL,
-    GRID_SIZE,
-    SLEEP_TRAPS,
-    STARTERS,
-    TYPE_META,
-    WILD_TYPES,
-    ZONE_STYLES,
-    new_journey_state,
-    sprite_url,
-    total_maps_for,
-    zone_at,
-)
+from game_engine import GOAL, GRID_SIZE, SLEEP_TRAPS, STARTERS, TYPE_META, WILD_TYPES, ZONE_STYLES, new_journey_state, sprite_url, total_maps_for, zone_at
 
 st.set_page_config(page_title="Holiday Pocket Journey", page_icon="🎄", layout="centered")
 
