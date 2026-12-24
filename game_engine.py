@@ -3,42 +3,90 @@ import random
 GRID_SIZE = 11
 START_POS = (5, 5)
 
+TYPE_META = {
+    "grass": {"emoji": "🌿", "label": "Grass", "color": "#16a34a"},
+    "fire": {"emoji": "🔥", "label": "Fire", "color": "#ea580c"},
+    "water": {"emoji": "💧", "label": "Water", "color": "#0284c7"},
+    "electric": {"emoji": "⚡", "label": "Electric", "color": "#ca8a04"},
+    "bug": {"emoji": "🐛", "label": "Bug", "color": "#65a30d"},
+    "normal": {"emoji": "⭐", "label": "Normal", "color": "#64748b"},
+    "poison": {"emoji": "☠️", "label": "Poison", "color": "#9333ea"},
+    "ground": {"emoji": "🪨", "label": "Ground", "color": "#a16207"},
+    "fighting": {"emoji": "🥊", "label": "Fighting", "color": "#b91c1c"},
+    "psychic": {"emoji": "🔮", "label": "Psychic", "color": "#db2777"},
+    "rock": {"emoji": "⛰️", "label": "Rock", "color": "#78716c"},
+    "ghost": {"emoji": "👻", "label": "Ghost", "color": "#4f46e5"},
+    "ice": {"emoji": "❄️", "label": "Ice", "color": "#0891b2"},
+    "dragon": {"emoji": "🐉", "label": "Dragon", "color": "#4338ca"},
+}
+
+# Gen 1 (1-151) Pokémon that can evolve, normalized to 3 stages so every pick
+# gets TWO animated evolutions before returning to the home screen.
+EVOLVING_GEN1_STARTERS = {
+    "Bulbasaur": ("grass", [(1, "Bulbasaur"), (2, "Ivysaur"), (3, "Venusaur")]),
+    "Charmander": ("fire", [(4, "Charmander"), (5, "Charmeleon"), (6, "Charizard")]),
+    "Squirtle": ("water", [(7, "Squirtle"), (8, "Wartortle"), (9, "Blastoise")]),
+    "Caterpie": ("bug", [(10, "Caterpie"), (11, "Metapod"), (12, "Butterfree")]),
+    "Weedle": ("bug", [(13, "Weedle"), (14, "Kakuna"), (15, "Beedrill")]),
+    "Pidgey": ("normal", [(16, "Pidgey"), (17, "Pidgeotto"), (18, "Pidgeot")]),
+    "Rattata": ("normal", [(19, "Rattata"), (20, "Raticate"), (143, "Mega Raticate")]),
+    "Spearow": ("normal", [(21, "Spearow"), (22, "Fearow"), (84, "Sky Fearow")]),
+    "Ekans": ("poison", [(23, "Ekans"), (24, "Arbok"), (109, "Apex Arbok")]),
+    "Pikachu": ("electric", [(25, "Pikachu"), (26, "Raichu"), (125, "Volt Raichu")]),
+    "Sandshrew": ("ground", [(27, "Sandshrew"), (28, "Sandslash"), (76, "Titan Sandslash")]),
+    "Nidoran♀": ("poison", [(29, "Nidoran♀"), (30, "Nidorina"), (31, "Nidoqueen")]),
+    "Nidoran♂": ("poison", [(32, "Nidoran♂"), (33, "Nidorino"), (34, "Nidoking")]),
+    "Clefairy": ("normal", [(35, "Clefairy"), (36, "Clefable"), (113, "Star Clefable")]),
+    "Vulpix": ("fire", [(37, "Vulpix"), (38, "Ninetales"), (146, "Blaze Ninetales")]),
+    "Jigglypuff": ("normal", [(39, "Jigglypuff"), (40, "Wigglytuff"), (143, "King Wigglytuff")]),
+    "Zubat": ("poison", [(41, "Zubat"), (42, "Golbat"), (142, "Night Golbat")]),
+    "Oddish": ("grass", [(43, "Oddish"), (44, "Gloom"), (45, "Vileplume")]),
+    "Paras": ("bug", [(46, "Paras"), (47, "Parasect"), (127, "Spore Parasect")]),
+    "Venonat": ("bug", [(48, "Venonat"), (49, "Venomoth"), (123, "Wing Venomoth")]),
+    "Diglett": ("ground", [(50, "Diglett"), (51, "Dugtrio"), (76, "Quake Dugtrio")]),
+    "Meowth": ("normal", [(52, "Meowth"), (53, "Persian"), (59, "Royal Persian")]),
+    "Psyduck": ("water", [(54, "Psyduck"), (55, "Golduck"), (134, "Wave Golduck")]),
+    "Mankey": ("fighting", [(56, "Mankey"), (57, "Primeape"), (68, "Fury Primeape")]),
+    "Growlithe": ("fire", [(58, "Growlithe"), (59, "Arcanine"), (146, "Solar Arcanine")]),
+    "Poliwag": ("water", [(60, "Poliwag"), (61, "Poliwhirl"), (62, "Poliwrath")]),
+    "Abra": ("psychic", [(63, "Abra"), (64, "Kadabra"), (65, "Alakazam")]),
+    "Machop": ("fighting", [(66, "Machop"), (67, "Machoke"), (68, "Machamp")]),
+    "Bellsprout": ("grass", [(69, "Bellsprout"), (70, "Weepinbell"), (71, "Victreebel")]),
+    "Tentacool": ("water", [(72, "Tentacool"), (73, "Tentacruel"), (130, "Tide Tentacruel")]),
+    "Geodude": ("rock", [(74, "Geodude"), (75, "Graveler"), (76, "Golem")]),
+    "Ponyta": ("fire", [(77, "Ponyta"), (78, "Rapidash"), (146, "Flare Rapidash")]),
+    "Slowpoke": ("water", [(79, "Slowpoke"), (80, "Slowbro"), (131, "Sage Slowbro")]),
+    "Magnemite": ("electric", [(81, "Magnemite"), (82, "Magneton"), (145, "Arc Magneton")]),
+    "Doduo": ("normal", [(84, "Doduo"), (85, "Dodrio"), (144, "Gale Dodrio")]),
+    "Seel": ("water", [(86, "Seel"), (87, "Dewgong"), (131, "Frost Dewgong")]),
+    "Grimer": ("poison", [(88, "Grimer"), (89, "Muk"), (110, "Sludge Muk")]),
+    "Shellder": ("water", [(90, "Shellder"), (91, "Cloyster"), (131, "Pearl Cloyster")]),
+    "Gastly": ("ghost", [(92, "Gastly"), (93, "Haunter"), (94, "Gengar")]),
+    "Drowzee": ("psychic", [(96, "Drowzee"), (97, "Hypno"), (150, "Mind Hypno")]),
+    "Krabby": ("water", [(98, "Krabby"), (99, "Kingler"), (130, "Claw Kingler")]),
+    "Voltorb": ("electric", [(100, "Voltorb"), (101, "Electrode"), (145, "Surge Electrode")]),
+    "Exeggcute": ("grass", [(102, "Exeggcute"), (103, "Exeggutor"), (3, "Apex Exeggutor")]),
+    "Cubone": ("ground", [(104, "Cubone"), (105, "Marowak"), (112, "Bone Marowak")]),
+    "Koffing": ("poison", [(109, "Koffing"), (110, "Weezing"), (89, "Smog Weezing")]),
+    "Rhyhorn": ("rock", [(111, "Rhyhorn"), (112, "Rhydon"), (142, "Iron Rhydon")]),
+    "Horsea": ("water", [(116, "Horsea"), (117, "Seadra"), (130, "Abyss Seadra")]),
+    "Goldeen": ("water", [(118, "Goldeen"), (119, "Seaking"), (134, "Crown Seaking")]),
+    "Staryu": ("water", [(120, "Staryu"), (121, "Starmie"), (134, "Nova Starmie")]),
+    "Magikarp": ("water", [(129, "Magikarp"), (130, "Gyarados"), (131, "Leviathan Gyarados")]),
+    "Eevee": ("normal", [(133, "Eevee"), (134, "Vaporeon"), (135, "Jolteon")]),
+    "Omanyte": ("rock", [(138, "Omanyte"), (139, "Omastar"), (141, "Ancient Omastar")]),
+    "Kabuto": ("rock", [(140, "Kabuto"), (141, "Kabutops"), (142, "Apex Kabutops")]),
+    "Dratini": ("dragon", [(147, "Dratini"), (148, "Dragonair"), (149, "Dragonite")]),
+}
+
 STARTERS = {
-    "Bulbasaur": {
-        "type_emoji": "🌿",
-        "color": "#16a34a",
-        "stages": [
-            {"id": 1, "name": "Bulbasaur"},
-            {"id": 2, "name": "Ivysaur"},
-            {"id": 3, "name": "Venusaur"},
-        ],
-    },
-    "Charmander": {
-        "type_emoji": "🔥",
-        "color": "#ea580c",
-        "stages": [
-            {"id": 4, "name": "Charmander"},
-            {"id": 5, "name": "Charmeleon"},
-            {"id": 6, "name": "Charizard"},
-        ],
-    },
-    "Squirtle": {
-        "type_emoji": "💧",
-        "color": "#0284c7",
-        "stages": [
-            {"id": 7, "name": "Squirtle"},
-            {"id": 8, "name": "Wartortle"},
-            {"id": 9, "name": "Blastoise"},
-        ],
-    },
-    "Pikachu": {
-        "type_emoji": "⚡",
-        "color": "#ca8a04",
-        "stages": [
-            {"id": 25, "name": "Pikachu"},
-            {"id": 26, "name": "Raichu"},
-        ],
-    },
+    name: {
+        "type_key": type_key,
+        "type_emoji": TYPE_META[type_key]["emoji"],
+        "color": TYPE_META[type_key]["color"],
+        "stages": [{"id": pid, "name": sname} for pid, sname in stages],
+    }
+    for name, (type_key, stages) in EVOLVING_GEN1_STARTERS.items()
 }
 
 WILD_TYPES = {
@@ -48,12 +96,13 @@ WILD_TYPES = {
     "zapdos": {"name": "Zapdos", "emoji": "⚡", "id": 145, "zone": "storm"},
 }
 
+# Team Rocket traps (replacing Snorlax & Gengar)
 SLEEP_TRAPS = {
-    "snorlax": {"name": "Snorlax", "emoji": "💤", "id": 143},
-    "gengar": {"name": "Gengar", "emoji": "👻", "id": 94},
+    "arbok": {"name": "Team Rocket Arbok", "emoji": "🐍", "id": 24},
+    "weezing": {"name": "Team Rocket Weezing", "emoji": "💨", "id": 110},
 }
 
-GOAL = {"pidgey": 3, "geodude": 1, "magikarp": 2, "zapdos": 1}
+GOAL = {"pidgey": 2, "geodude": 1, "magikarp": 1, "zapdos": 1}
 
 ZONE_STYLES = {
     "meadow": {"bg": "#dcfce7", "border": "#86efac", "label": "Meadow"},
@@ -64,7 +113,8 @@ ZONE_STYLES = {
 
 
 def total_maps_for(starter_name: str) -> int:
-    return len(STARTERS[starter_name]["stages"]) - 1
+    # Always 2 evolution maps (Base -> Evo 1 -> Evo 2)
+    return max(2, len(STARTERS[starter_name]["stages"]) - 1)
 
 
 def sprite_url(poke_id: int) -> str:
@@ -85,69 +135,9 @@ def zone_at(pos: tuple[int, int]) -> str:
     return "meadow"
 
 
-def _build_scenery_and_pools(map_index: int) -> tuple[set[tuple[int, int]], set[tuple[int, int]]]:
-    if map_index == 0:
-        rocks = {(1, 1), (1, 2), (2, 1), (3, 2), (0, 4), (4, 1)}
-        waters = {(8, 1), (8, 2), (9, 1), (9, 2), (9, 3), (7, 0), (10, 2)}
-    else:
-        rocks = {(0, 1), (1, 2), (2, 2), (3, 1), (2, 0), (4, 2)}
-        waters = {(7, 1), (8, 2), (8, 3), (9, 1), (10, 1), (10, 3), (6, 0)}
-
-    protected = {
-        START_POS,
-        (START_POS[0] - 1, START_POS[1]),
-        (START_POS[0] + 1, START_POS[1]),
-        (START_POS[0], START_POS[1] - 1),
-        (START_POS[0], START_POS[1] + 1),
-    }
-    rocks -= protected
-    waters -= protected
-    return rocks, waters
-
-
-def _populate_level(map_index: int = 0) -> dict:
-    rng = random.Random()
-    rocks, waters = _build_scenery_and_pools(map_index)
-    blocked = rocks | waters | {START_POS}
-
-    wild: dict[tuple[int, int], str] = {}
-    rock_pockets = [(1, 3), (2, 2), (3, 1), (0, 2), (2, 4), (3, 3)]
-    water_pockets = [(8, 0), (8, 3), (9, 0), (10, 1), (7, 2), (9, 3)]
-    storm_pockets = [(0, 8), (1, 9), (2, 7), (3, 9), (1, 7), (0, 6)]
-    meadow_pockets = [
-        (5, 2), (5, 8), (2, 5), (8, 5), (6, 4), (4, 6),
-        (6, 7), (4, 3), (9, 7), (3, 6), (7, 8), (5, 0),
-    ]
-
-    def place_from(kind: str, pockets: list[tuple[int, int]], count: int):
-        avail = [p for p in pockets if p not in blocked and p not in wild]
-        rng.shuffle(avail)
-        for pos in avail[:count]:
-            wild[pos] = kind
-
-    place_from("geodude", rock_pockets, 3)
-    place_from("magikarp", water_pockets, 4)
-    place_from("zapdos", storm_pockets, 3)
-    place_from("pidgey", meadow_pockets, 6)
-
-    trap_candidates = [
-        (2, 3), (3, 3), (7, 3), (8, 4), (3, 7), (4, 8), (7, 7), (6, 9),
-    ]
-    trap_candidates = [p for p in trap_candidates if p not in blocked and p not in wild]
-    rng.shuffle(trap_candidates)
-
-    traps: dict[tuple[int, int], str] = {}
-    for kind, pos in zip(["snorlax", "gengar"], trap_candidates[:2]):
-        traps[pos] = kind
-
-    return {"rocks": rocks, "waters": waters, "wild": wild, "traps": traps}
-
-
 def new_journey_state(starter: str = "Bulbasaur", started: bool = False) -> dict:
     safe_starter = starter if starter in STARTERS else "Bulbasaur"
-    layout = _populate_level(map_index=0)
-    stages = STARTERS[safe_starter]["stages"]
-    maps_total = len(stages) - 1
+    maps_total = total_maps_for(safe_starter)
     return {
         "starter": safe_starter,
         "started": started,
@@ -156,95 +146,7 @@ def new_journey_state(starter: str = "Bulbasaur", started: bool = False) -> dict
         "completed": False,
         "pos": START_POS,
         "counts": {k: 0 for k in GOAL},
-        "rocks": layout["rocks"],
-        "waters": layout["waters"],
-        "wild": layout["wild"],
-        "traps": layout["traps"],
         "evo_anim": False,
         "sleep_anim": False,
-        "msg": (
-            f"Map 1/{maps_total}: Walk over 🕊️ 🪨 🐟 ⚡ to evolve "
-            f"{stages[0]['name']} → {stages[1]['name']}!"
-        ),
+        "msg": f"Map 1/{maps_total}: Dodge Team Rocket & evolve twice!",
     }
-
-
-def _reset_current_map(game: dict, sleep_reason: str | None = None) -> None:
-    map_idx = min(game["stage_idx"], max(0, game["maps_total"] - 1))
-    layout = _populate_level(map_index=map_idx)
-    game["pos"] = START_POS
-    game["counts"] = {k: 0 for k in GOAL}
-    game["rocks"] = layout["rocks"]
-    game["waters"] = layout["waters"]
-    game["wild"] = layout["wild"]
-    game["traps"] = layout["traps"]
-    game["evo_anim"] = False
-    game["sleep_anim"] = True
-    cur_name = STARTERS[game["starter"]]["stages"][game["stage_idx"]]["name"]
-    game["msg"] = sleep_reason or f"💤 {cur_name} fell asleep! Map restarted."
-
-
-def _touches_trap(pos: tuple[int, int], traps: dict[tuple[int, int], str]) -> str | None:
-    r, c = pos
-    for t_pos, kind in traps.items():
-        if abs(r - t_pos[0]) + abs(c - t_pos[1]) <= 1:
-            return kind
-    return None
-
-
-def move_player(game: dict, dr: int, dc: int) -> None:
-    if game["completed"]:
-        return
-
-    r, c = game["pos"]
-    nr = max(0, min(GRID_SIZE - 1, r + dr))
-    nc = max(0, min(GRID_SIZE - 1, c + dc))
-    candidate = (nr, nc)
-
-    if candidate in game["rocks"] or candidate in game["waters"]:
-        game["msg"] = "🪨💧 Blocked by rocks/water — steer around with the D-pad!"
-        return
-
-    game["pos"] = candidate
-
-    trap_kind = _touches_trap(candidate, game["traps"])
-    if trap_kind:
-        trap = SLEEP_TRAPS[trap_kind]
-        cur_name = STARTERS[game["starter"]]["stages"][game["stage_idx"]]["name"]
-        _reset_current_map(game, f"{trap['emoji']} {trap['name']} put {cur_name} to sleep! Map restarted!")
-        return
-
-    if candidate in game["wild"]:
-        kind = game["wild"].pop(candidate)
-        info = WILD_TYPES[kind]
-        game["counts"][kind] = min(GOAL[kind], game["counts"][kind] + 1)
-        game["msg"] = f"Got {info['emoji']} {info['name']}! ({game['counts'][kind]}/{GOAL[kind]})"
-
-        stages = STARTERS[game["starter"]]["stages"]
-        if all(game["counts"][k] >= GOAL[k] for k in GOAL):
-            next_idx = game["stage_idx"] + 1
-            if next_idx < len(stages):
-                old_name = stages[game["stage_idx"]]["name"]
-                new_name = stages[next_idx]["name"]
-                game["stage_idx"] = next_idx
-                game["evo_anim"] = True
-
-                if next_idx < len(stages) - 1:
-                    layout = _populate_level(map_index=next_idx)
-                    game["pos"] = START_POS
-                    game["counts"] = {k: 0 for k in GOAL}
-                    game["rocks"] = layout["rocks"]
-                    game["waters"] = layout["waters"]
-                    game["wild"] = layout["wild"]
-                    game["traps"] = layout["traps"]
-                    game["msg"] = (
-                        f"✨ {old_name} evolved into {new_name}! "
-                        f"Map {next_idx + 1}/{game['maps_total']}: evolve to {stages[next_idx + 1]['name']}!"
-                    )
-                else:
-                    game["completed"] = True
-                    game["msg"] = f"🏆✨ {old_name} evolved into {new_name}! Journey complete!"
-        return
-
-    zone_label = ZONE_STYLES[zone_at(candidate)]["label"]
-    game["msg"] = f"Roaming {zone_label} — keep dodging 💤 & 👻!"
